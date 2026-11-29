@@ -58,8 +58,8 @@
     <div class="row"><div><span data-l10n-id="no-pausar-nunca">No pausar nunca</span><small data-l10n-id="nombres-separados-por-comas-por">Nombres separados por comas · por defecto, las apps de voz detectadas</small></div><input type="text" value="" data-setting="keep-alive-list" aria-label="Programas que nunca se pausan" data-l10n-id="programas-que-nunca-se-pausan"></div>
     <div class="row"><div><span data-l10n-id="buscar-programas-nuevos-cada">Buscar programas nuevos cada</span><small data-l10n-id="pausa-tambien-lo-que-se">Pausa también lo que se abra durante la partida</small></div><select data-setting="turbo-rescan"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">120 s</option></select></div>
     <div data-cap="win">
-     <div class="row" data-min="agresivo"><div><span data-l10n-id="liberar-ram-de-los-programas">Liberar RAM de los programas de fondo</span><small data-l10n-id="les-retira-la-memoria-que">Les retira la memoria que no están usando · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="memory-trim"></div>
-     <div class="row" data-min="agresivo"><div><span data-l10n-id="vaciar-la-memoria-en-espera">Vaciar la memoria en espera (standby)</span><small data-l10n-id="puede-reducir-los-tirones-desde">Puede reducir los tirones · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="standby-purge"></div>
+     <div class="row" data-min="agresivo"><div><span data-l10n-id="liberar-ram-de-los-programas">Liberar RAM de los programas de fondo</span><small data-l10n-id="les-retira-la-memoria-que">Les retira la memoria que no están usando · solo antes de abrir el juego · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="memory-trim"></div>
+     <div class="row" data-min="agresivo"><div><span data-l10n-id="vaciar-la-memoria-en-espera">Vaciar la memoria en espera (standby)</span><small data-l10n-id="puede-reducir-los-tirones-desde">Solo antes de abrir el juego: con el juego en marcha provocó tirones · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="standby-purge"></div>
     </div>
    </div>
   </details>
@@ -125,7 +125,7 @@
     <div class="grp" data-l10n-id="extremo-requiere-reinicio">Extremo · requiere reinicio</div>
     <div class="row" data-min="extremo"><div><span data-l10n-id="programacion-de-gpu-acelerada-por">Programación de GPU acelerada por hardware (HAGS)</span> <span class="rbb" data-l10n-id="reinicio">reinicio</span><small data-l10n-id="resultado-variable-mide-tus-fps">Resultado variable: mide tus FPS antes y después</small></div><input type="checkbox" class="tg" data-setting="hags"></div>
     <div class="row" data-min="extremo"><div><span data-l10n-id="desactivar-vbs-hvci-y-el-2">Desactivar VBS/HVCI y el hipervisor</span> <span class="rbb" data-l10n-id="reinicio-2">reinicio</span><small data-l10n-id="reduce-la-seguridad-de-windows">Reduce la seguridad de Windows · pide confirmación: dejan de funcionar WSL2, Docker, Hyper-V y los emuladores que usan WHPX</small><small class="vbsAc c-bad" hidden></small></div><input type="checkbox" class="tg" data-setting="vbs-hvci-off"></div>
-    <div class="row" data-min="extremo"><div><span data-l10n-id="desactivar-el-reposo-de-la">Desactivar el reposo de la CPU (C-states)</span><small data-l10n-id="dentro-del-plan-framerush-max">Dentro del plan «FrameRush Max», sin reiniciar · respuesta más estable pero más calor: vigila las alertas de temperatura</small><small class="c-warn cstNote" hidden data-l10n-id="activa-framerush-max-para-usarlo">Activa «FrameRush Max» para usarlo</small></div><input type="checkbox" class="tg" data-setting="cstates-off"></div>
+    <div class="row" data-min="extremo"><div><span data-l10n-id="desactivar-el-reposo-de-la">Desactivar el reposo de la CPU (C-states)</span><small data-l10n-id="dentro-del-plan-framerush-max">Dentro del plan «FrameRush Max», sin reiniciar · efecto en los FPS sin medir y más calor: vigila las alertas de temperatura</small><small class="c-warn cstNote" hidden data-l10n-id="activa-framerush-max-para-usarlo">Activa «FrameRush Max» para usarlo</small></div><input type="checkbox" class="tg" data-setting="cstates-off"></div>
    </div>
   </details>
 
@@ -163,6 +163,7 @@
      <polyline id="perfAfter" fill="none" stroke="var(--ok)" stroke-width="2"/>
     </svg>
     <div class="note"><span class="chartLbl">Frametime</span> · <span class="perfSum"></span></div>
+    <div class="note perfNoise" hidden data-l10n-id="perf-noise">Una sola pareja antes/después no es concluyente: el resultado varía entre partidas iguales. «framerush bench» en la línea de comandos repite la medición y compara.</div>
    </div>
   </details>
 

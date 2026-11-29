@@ -351,6 +351,7 @@
     $('#perfBefore').setAttribute('points', line(series[0]));
     $('#perfAfter').setAttribute('points', line(series[1]));
     DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
+    $('.perfNoise').hidden = !(p.before && p.after);
     if (S.perfBusy) return;
     setText('.perfSum', perfSummary(m, p) || t(D.caps.fps ? 'perf-none' : 'perf-unavailable'));
   }
