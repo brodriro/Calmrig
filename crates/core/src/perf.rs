@@ -5,8 +5,7 @@ use serde::Serialize;
 
 /// Un fotograma es un tirón si su frametime supera este múltiplo de la mediana de la captura.
 /// El umbral es relativo a la propia captura (R8: nada de ms fijos, cada equipo y juego tiene
-/// su ritmo). **Elección provisional de producto**: el valor está pendiente de que lo decida el
-/// usuario; no viene de ninguna documentación.
+/// su ritmo). Es una decisión de producto (2026-11-29), no viene de ninguna documentación.
 pub const STUTTER_FACTOR: f64 = 2.0;
 
 /// Qué limita los FPS de una captura, según la media de `MsCPUBusy` y `MsGPUBusy` de PresentMon.
