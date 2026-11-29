@@ -393,32 +393,50 @@ fn fps(query: &str, seconds: u32) -> Result<()> {
         "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
         game.name, game.target.pid
     );
-    let frames = match platform.capture_frametimes(&game.target, seconds) {
+    let frames = match platform.capture_frames(&game.target, seconds) {
         Err(PlatformError::AccessDenied(_)) => {
             println!("PresentMon pide admin: se abre el helper elevado (UAC) y se mide otra vez.");
             let helper = framerush_platform::Helper::launch(&helper_exe()?)
                 .context("no se pudo abrir el helper")?;
-            WindowsPlatform::with_helper(helper).capture_frametimes(&game.target, seconds)
+            WindowsPlatform::with_helper(helper).capture_frames(&game.target, seconds)
         }
         other => other,
     }
     .context("la medición falló")?;
-    let Some(stats) = framerush_core::frame_stats(&frames) else {
+    let Some(stats) = framerush_core::sample_stats(&frames) else {
         bail!(
             "PresentMon no registró ningún fotograma de {} en {seconds} s",
             game.name
         );
     };
     // FPS de cada segundo: muestra si una caída es al principio o dura toda la captura.
-    let per_second: Vec<u32> = framerush_core::frame_windows(&frames, 1000.0)
+    let per_second: Vec<u32> = framerush_core::sample_windows(&frames, 1000.0)
         .iter()
         .map(|s| s.avg_fps.round() as u32)
         .collect();
     tracing::info!(game = %game.name, seconds, ?stats, ?per_second, "medición de FPS");
+    let busy = |ms: Option<f64>| ms.map_or("No disponible".to_owned(), |ms| format!("{ms:.2} ms"));
     println!("Fotogramas:      {}", stats.frames);
     println!("FPS medio:       {:.1}", stats.avg_fps);
     println!("1 % low:         {:.1} FPS", stats.low1_fps);
+    println!("0,1 % low:       {:.1} FPS", stats.low01_fps);
     println!("Frametime medio: {:.2} ms", stats.avg_frametime_ms);
+    println!(
+        "Tirones:         {} (frametime > {}× la mediana)",
+        stats.stutters,
+        framerush_core::STUTTER_FACTOR
+    );
+    println!("CPU ocupada:     {}", busy(stats.avg_cpu_busy_ms));
+    println!("GPU ocupada:     {}", busy(stats.avg_gpu_busy_ms));
+    println!(
+        "Limita:          {}",
+        match stats.bound {
+            framerush_core::Bound::Cpu => "la CPU",
+            framerush_core::Bound::Gpu => "la GPU",
+            framerush_core::Bound::Unknown =>
+                "no se sabe (faltan datos de CPU o GPU, o están igualadas)",
+        }
+    );
     let per_second: Vec<String> = per_second.iter().map(u32::to_string).collect();
     println!("FPS por segundo: {}", per_second.join(" "));
     Ok(())
