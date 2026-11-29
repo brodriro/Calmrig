@@ -120,6 +120,18 @@ enum Command {
     /// Steam: juegos instalados y el que está en marcha (`RunningAppID` o la ventana en primer
     /// plano bajo la carpeta del juego). No toca el sistema.
     Steam,
+    /// Mide los FPS de un juego con PresentMon (It3.1): FPS medio, 1 % low y frametime. Sin
+    /// admin ni el grupo «Performance Log Users», abre el helper elevado (UAC). No toca el
+    /// sistema.
+    #[cfg(windows)]
+    Fps {
+        /// PID o nombre del exe del juego.
+        #[arg(long)]
+        game: String,
+        /// Duración en segundos (`perf-capture-window`).
+        #[arg(long, default_value_t = 60)]
+        seconds: u32,
+    },
     /// Para el instalador: añade (o quita con `--remove`) la carpeta de este ejecutable al
     /// `PATH` del sistema. Pide admin.
     #[cfg(windows)]
@@ -317,6 +329,8 @@ fn run_command(command: Command) -> Result<()> {
             Some(PowerCommand::Set { id, yes }) => power_set(&id, yes),
         },
         Command::Steam => steam(),
+        #[cfg(windows)]
+        Command::Fps { game, seconds } => fps(&game, seconds),
         #[cfg(any(windows, target_os = "linux"))]
         Command::Turbo(args) => turbo(&args),
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -347,6 +361,46 @@ fn system_path(remove: bool) -> Result<()> {
     };
     println!("{} {what} PATH del sistema", dir.display());
     tracing::info!(dir = %dir.display(), remove, changed, "PATH del sistema");
+    Ok(())
+}
+
+/// `framerush fps`: mide el juego con PresentMon; si la sesión ETW da acceso denegado, repite la
+/// medición en el helper elevado.
+#[cfg(windows)]
+fn fps(query: &str, seconds: u32) -> Result<()> {
+    use framerush_platform::{PlatformError, WindowsPlatform};
+
+    let processes = scan_processes().context("no se pudo listar los procesos")?;
+    let game = find_game(&processes, query)?;
+    let platform = WindowsPlatform::new();
+    if !platform.frame_capture_available() {
+        bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
+    }
+    println!(
+        "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
+        game.name, game.target.pid
+    );
+    let frames = match platform.capture_frametimes(&game.target, seconds) {
+        Err(PlatformError::AccessDenied(_)) => {
+            println!("PresentMon pide admin: se abre el helper elevado (UAC) y se mide otra vez.");
+            let helper = framerush_platform::Helper::launch(&helper_exe()?)
+                .context("no se pudo abrir el helper")?;
+            WindowsPlatform::with_helper(helper).capture_frametimes(&game.target, seconds)
+        }
+        other => other,
+    }
+    .context("la medición falló")?;
+    let Some(stats) = framerush_core::frame_stats(&frames) else {
+        bail!(
+            "PresentMon no registró ningún fotograma de {} en {seconds} s",
+            game.name
+        );
+    };
+    tracing::info!(game = %game.name, seconds, ?stats, "medición de FPS");
+    println!("Fotogramas:      {}", stats.frames);
+    println!("FPS medio:       {:.1}", stats.avg_fps);
+    println!("1 % low:         {:.1} FPS", stats.low1_fps);
+    println!("Frametime medio: {:.2} ms", stats.avg_frametime_ms);
     Ok(())
 }
 
