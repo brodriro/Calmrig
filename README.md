@@ -14,6 +14,7 @@ Herramienta en Rust para subir los FPS en juegos. Limita los procesos de fondo p
 - **Watchdog**: al cerrar el juego deshace los cambios de la sesión, también con la ventana de FrameRush cerrada.
 - **Perfiles por juego**: guarda lo elegido para cada juego y puede aplicarlo solo al abrirlo desde Steam.
 - **Sensores**: temperatura de la GPU (NVIDIA) y ventiladores. Lo que no se puede leer aparece como «No disponible», nunca como 0.
+- **Medir FPS** (Windows): con el juego abierto, «Medir» captura los FPS, aplica lo marcado y vuelve a capturar, y compara FPS medio, 1 % low y frametime antes y después. Usa [PresentMon](https://github.com/GameTechDev/PresentMon) de Intel, que va en el instalador. En la CLI: `framerush fps --game <exe o PID>`.
 - Interfaz en español e inglés, con línea de comandos (`framerush`) para todo.
 
 ## Seguridad
@@ -49,3 +50,5 @@ pwsh -NoProfile -File scripts\package-windows.ps1
 ## Licencia
 
 Doble licencia, a tu elección: [MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE).
+
+El instalador incluye PresentMon 2.6.0 de Intel, con su propia licencia MIT ([PresentMon-LICENSE.txt](apps/gui/src-tauri/licenses/PresentMon-LICENSE.txt)). `scripts\package-windows.ps1` lo descarga de la release oficial y comprueba su SHA-256.
