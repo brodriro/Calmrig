@@ -24,7 +24,7 @@ pub use framerush_platform::Lang;
 pub use frozen::foreign_frozen;
 pub use journal::{Change, Entry, EntryStatus, FileStore, Journal, JournalError, JournalStore};
 pub use model::{Action, Category, Level, ParseError, Risk, Scope};
-pub use perf::{FrameStats, frame_stats};
+pub use perf::{FrameStats, frame_stats, frame_windows};
 pub use plan::{
     MemoryOp, Plan, PlanItem, PlanOptions, Snapshot, Subject, anticheat_may_require_vbs,
     persistent_priority_default, plan, running_anticheats, scan_services, tweak_min_level,

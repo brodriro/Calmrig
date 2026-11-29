@@ -41,9 +41,47 @@ pub fn frame_stats(frametimes_ms: &[f64]) -> Option<FrameStats> {
     })
 }
 
+/// Estadísticas por tramos consecutivos de `window_ms` de tiempo, para el gráfico antes y
+/// después. Un fotograma va al tramo en el que termina; el último tramo cuenta aunque esté
+/// incompleto. Sin tramo válido (`window_ms` ≤ 0) no hay nada.
+pub fn frame_windows(frametimes_ms: &[f64], window_ms: f64) -> Vec<FrameStats> {
+    if !(window_ms.is_finite() && window_ms > 0.0) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let (mut start, mut elapsed) = (0, 0.0);
+    for (i, t) in frametimes_ms.iter().enumerate() {
+        if t.is_finite() && *t > 0.0 {
+            elapsed += t;
+        }
+        if elapsed >= window_ms {
+            out.extend(frame_stats(&frametimes_ms[start..=i]));
+            (start, elapsed) = (i + 1, 0.0);
+        }
+    }
+    out.extend(frame_stats(&frametimes_ms[start..]));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_split_by_time() {
+        // 1 s a 100 FPS y luego 1 s a 50 FPS.
+        let mut times = vec![10.0; 100];
+        times.extend([20.0; 50]);
+        let w = frame_windows(&times, 1000.0);
+        assert_eq!(w.len(), 2);
+        assert!((w[0].avg_fps - 100.0).abs() < 1e-9);
+        assert!((w[1].avg_fps - 50.0).abs() < 1e-9);
+        // Lo que sobra al final es un tramo más.
+        times.push(10.0);
+        assert_eq!(frame_windows(&times, 1000.0).len(), 3);
+        assert!(frame_windows(&times, 0.0).is_empty());
+        assert!(frame_windows(&[], 1000.0).is_empty());
+    }
 
     #[test]
     fn steady_frames_give_the_same_average_and_low() {
