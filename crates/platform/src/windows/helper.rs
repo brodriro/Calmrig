@@ -84,6 +84,11 @@ enum Request {
     HasDefenderExclusion(DefenderExclusion),
     AddDefenderExclusion(DefenderExclusion),
     RemoveDefenderExclusion(DefenderExclusion),
+    /// Medir FPS (PresentMon) de un proceso durante N s. Responde enseguida y la captura sigue
+    /// en otro hilo, para no bloquear el resto de peticiones (los sensores de Acer).
+    StartCapture(Target, u32),
+    /// Resultado de la medición en curso: `Pending` mientras no termine.
+    TakeCapture,
 }
 
 /// Qué procesos puede tocar el helper.
@@ -97,17 +102,26 @@ struct Policy {
     may_stop_service: fn(&str) -> bool,
     /// Lista blanca de exclusiones de Defender: solo carpetas y exes de juegos instalados.
     may_exclude: fn(&DefenderExclusion) -> bool,
+    /// La medición de FPS (PresentMon junto al helper; en los tests, una de prueba).
+    capture: fn(&Target, u32) -> Result<Vec<f64>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Response {
     Done,
     /// Resultado de una lectura.
     Value(u64),
     /// Estado de un ajuste ([`Request::ReadTweak`]).
     Saved(Vec<SavedValue>),
+    /// Ms entre fotogramas de una medición ([`Request::TakeCapture`]).
+    Frames(Vec<f64>),
+    /// La medición aún no ha terminado.
+    Pending,
     Failed(String),
 }
+
+/// Medición de FPS en curso en el helper.
+type Capture = Option<std::thread::JoinHandle<Result<Vec<f64>>>>;
 
 /// Cuánto se espera a que el helper cree el pipe una vez aceptado el UAC.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -258,6 +272,32 @@ impl Helper {
         }
     }
 
+    /// Mide en el helper y espera al resultado preguntando cada 250 ms; entre pregunta y
+    /// pregunta el pipe queda libre para otras peticiones.
+    pub(super) fn capture_frametimes(&self, target: &Target, seconds: u32) -> Result<Vec<f64>> {
+        self.call(&Request::StartCapture(target.clone(), seconds))?;
+        // El helper corta PresentMon a los `seconds + GRACE`; aquí se espera algo más.
+        let deadline =
+            Instant::now() + Duration::from_secs(u64::from(seconds)) + 2 * super::presentmon::GRACE;
+        loop {
+            std::thread::sleep(Duration::from_millis(250));
+            match self.exchange(&Request::TakeCapture)? {
+                Response::Frames(frames) => return Ok(frames),
+                Response::Pending if Instant::now() < deadline => {}
+                Response::Pending => {
+                    return Err(PlatformError::Os(
+                        "la medición del helper no termina".into(),
+                    ));
+                }
+                other => {
+                    return Err(PlatformError::Os(format!(
+                        "respuesta del helper: {other:?}"
+                    )));
+                }
+            }
+        }
+    }
+
     fn call(&self, request: &Request) -> Result<()> {
         match self.exchange(request)? {
             Response::Done => Ok(()),
@@ -315,6 +355,7 @@ pub fn serve_helper(
         may_touch,
         may_stop_service,
         may_exclude,
+        capture: |target, seconds| super::WindowsPlatform::new().capture_here(target, seconds),
     };
     serve(file, &super::WindowsPlatform::new(), policy)
 }
@@ -542,6 +583,7 @@ fn serve<
 ) -> Result<()> {
     let mut conn = BufReader::new(conn);
     let mut line = String::new();
+    let mut capture: Capture = None;
     loop {
         line.clear();
         if conn
@@ -552,6 +594,10 @@ fn serve<
             return Ok(());
         }
         let response = match serde_json::from_str(&line) {
+            Ok(Request::StartCapture(target, seconds)) => {
+                start_capture(&mut capture, target, seconds, policy)
+            }
+            Ok(Request::TakeCapture) => take_capture(&mut capture),
             Ok(request) => handle(request, platform, policy),
             Err(e) => Response::Failed(format!("petición no válida: {e}")),
         };
@@ -561,6 +607,35 @@ fn serve<
         conn.get_mut()
             .write_all(out.as_bytes())
             .map_err(|e| io_error("escribir la respuesta", e))?;
+    }
+}
+
+/// Arranca la medición en otro hilo; solo una a la vez.
+fn start_capture(capture: &mut Capture, target: Target, seconds: u32, policy: Policy) -> Response {
+    if capture.as_ref().is_some_and(|h| !h.is_finished()) {
+        return Response::Failed("ya hay una medición en curso".into());
+    }
+    if let Err(e) = super::presentmon::check_seconds(seconds) {
+        return Response::Failed(e.to_string());
+    }
+    let run = policy.capture;
+    *capture = Some(std::thread::spawn(move || run(&target, seconds)));
+    Response::Done
+}
+
+/// El resultado de la medición, si ya terminó (y la olvida).
+fn take_capture(capture: &mut Capture) -> Response {
+    match capture.take() {
+        None => Response::Failed("no hay ninguna medición".into()),
+        Some(h) if !h.is_finished() => {
+            *capture = Some(h);
+            Response::Pending
+        }
+        Some(h) => match h.join() {
+            Ok(Ok(frames)) => Response::Frames(frames),
+            Ok(Err(e)) => Response::Failed(e.to_string()),
+            Err(_) => Response::Failed("la medición falló".into()),
+        },
     }
 }
 
@@ -616,6 +691,10 @@ fn handle<
                 Err(e) => Response::Failed(e.to_string()),
             };
         }
+        // Las atiende `serve`, que guarda la medición en curso.
+        Request::StartCapture(..) | Request::TakeCapture => {
+            return Response::Failed("medición fuera de `serve`".into());
+        }
         Request::ApplyTweak(t) => platform.apply_tweak(t),
         Request::RestoreTweak(t, saved) => platform.restore_tweak(t, &saved),
         Request::SetPersistentPriority(exe) => platform.set_persistent_priority(&exe),
@@ -657,6 +736,11 @@ mod tests {
                 DefenderExclusion::Path(p) | DefenderExclusion::Process(p) => {
                     p.starts_with(r"C:\Steam\steamapps\common")
                 }
+            },
+            // Medición de prueba: tarda un poco y da `seconds` fotogramas de PID ms.
+            capture: |t, seconds| {
+                std::thread::sleep(Duration::from_millis(300));
+                Ok(vec![f64::from(t.pid); seconds as usize])
             },
         }
     }
@@ -758,6 +842,30 @@ mod tests {
         assert!(client.add_defender_exclusion(&windows).is_err());
         assert!(client.has_defender_exclusion(&windows).is_err());
         assert!(!mock.has_defender_exclusion(&windows).unwrap());
+
+        // Medición: sin una en curso no hay resultado; mientras dura, el pipe sigue atendiendo
+        // y no se puede empezar otra; la duración está acotada.
+        let game = mock.spawn(30, "game.exe", r"C:\game.exe", 1);
+        assert!(client.exchange(&Request::TakeCapture).is_err());
+        client
+            .call(&Request::StartCapture(game.clone(), 3))
+            .unwrap();
+        assert!(
+            client
+                .call(&Request::StartCapture(game.clone(), 3))
+                .is_err()
+        );
+        assert_eq!(client.purge_standby_list(), Ok(()));
+        let first = loop {
+            match client.exchange(&Request::TakeCapture).unwrap() {
+                Response::Pending => std::thread::sleep(Duration::from_millis(50)),
+                other => break other,
+            }
+        };
+        assert_eq!(first, Response::Frames(vec![30.0; 3]));
+        assert_eq!(client.capture_frametimes(&game, 2).unwrap(), vec![30.0; 2]);
+        assert!(client.exchange(&Request::TakeCapture).is_err());
+        assert!(client.call(&Request::StartCapture(game, 0)).is_err());
 
         let user = mock.read_tweak(Tweak::GameDvrOff).unwrap();
         assert!(client.read_tweak(Tweak::GameDvrOff).is_err());

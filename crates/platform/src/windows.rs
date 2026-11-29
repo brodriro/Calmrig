@@ -26,6 +26,7 @@ mod integrity;
 mod inventory;
 mod nvapi;
 mod power;
+mod presentmon;
 mod registry;
 mod service;
 mod system_path;
@@ -169,6 +170,34 @@ impl WindowsPlatform {
             (Err(PlatformError::AccessDenied(_)), Some(helper)) => helper.acer(query),
             (result, _) => result,
         }
+    }
+}
+
+/// Medición de FPS con PresentMon (PLAN.md It3.1, módulo `presentmon`). Abre una sesión ETW:
+/// sin admin ni el grupo «Performance Log Users» pasa por el helper si hay uno.
+impl WindowsPlatform {
+    /// `true` si PresentMon está instalado junto a FrameRush.
+    pub fn frame_capture_available(&self) -> bool {
+        presentmon::locate().is_some()
+    }
+
+    /// Ms entre fotogramas de `target` durante `seconds` (bloquea ese tiempo).
+    pub fn capture_frametimes(&self, target: &Target, seconds: u32) -> Result<Vec<f64>> {
+        match (self.capture_here(target, seconds), &self.helper) {
+            (Err(PlatformError::AccessDenied(_)), Some(helper)) => {
+                helper.capture_frametimes(target, seconds)
+            }
+            (result, _) => result,
+        }
+    }
+
+    fn capture_here(&self, target: &Target, seconds: u32) -> Result<Vec<f64>> {
+        presentmon::check_seconds(seconds)?;
+        self.revalidate(target)?;
+        let exe = presentmon::locate().ok_or(PlatformError::Unsupported(
+            "medir FPS: PresentMon no está junto a FrameRush",
+        ))?;
+        presentmon::run(&exe, target.pid, seconds)
     }
 }
 
