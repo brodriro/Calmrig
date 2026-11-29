@@ -2,6 +2,7 @@
 //!
 //! No llama al SO: todo pasa por los traits de `framerush-platform`.
 
+mod bench;
 pub mod defaults;
 mod engine;
 mod frozen;
@@ -15,6 +16,7 @@ mod rule;
 mod status;
 mod watchdog;
 
+pub use bench::{Comparison, SideStats, Verdict, compare};
 pub use engine::{
     ApplyRequest, CUSTOM_POWER_PLAN_NAME, Engine, EngineError, GameBoost, GameFileWrite,
     LOWERED_PRIORITY, OnProgress, Outcome, Progress, RefreshRate, Report, ReportLine, StatusLine,
