@@ -407,8 +407,18 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
         let batch = journal.last_batch().map_or(1, |b| b + 1);
         let mut report = Report::default();
 
+        // P17: con el juego en marcha liberar memoria da tirones (~10 s) y no sube los FPS.
+        let game_running = request.game.as_ref().is_some_and(|g| !g.targets.is_empty());
         for op in &request.memory {
-            self.free_memory(*op, request.game.as_ref(), &mut report);
+            if game_running {
+                let why = self.skip(
+                    "el juego ya está en marcha: solo se hace antes de abrirlo",
+                    "the game is already running: only done before it starts",
+                );
+                self.note(&mut report, op.id().to_owned(), why);
+            } else {
+                self.free_memory(*op, &mut report);
+            }
         }
         if let Some(base) = &request.custom_power_plan {
             self.set_custom_power_plan(
@@ -604,8 +614,8 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
     }
 
     /// Una operación de memoria. No hay nada que revertir, así que no pasa por el journal, y un
-    /// fallo queda en el informe sin parar el resto.
-    fn free_memory(&self, op: MemoryOp, game: Option<&GameBoost>, report: &mut Report) {
+    /// fallo queda en el informe sin parar el resto. Solo se llama sin el juego en marcha (P17).
+    fn free_memory(&self, op: MemoryOp, report: &mut Report) {
         let outcome = match op {
             MemoryOp::StandbyPurge => match self.platform.purge_standby_list() {
                 Ok(()) => Outcome::Done,
@@ -614,12 +624,9 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
             MemoryOp::Trim => match self.platform.processes() {
                 Err(e) => Outcome::Failed(e),
                 Ok(processes) => {
-                    // De fondo: ni el juego, ni FrameRush y sus hijos, ni la lista de protegidos.
+                    // De fondo: ni FrameRush y sus hijos, ni la lista de protegidos.
                     let background = processes.iter().filter(|p| {
-                        !is_protected(&p.name)
-                            && !p.framerush
-                            && p.target.pid != std::process::id()
-                            && game.is_none_or(|g| !g.targets.contains(&p.target))
+                        !is_protected(&p.name) && !p.framerush && p.target.pid != std::process::id()
                     });
                     let (mut done, mut failed) = (0usize, 0usize);
                     for p in background {
@@ -1549,33 +1556,51 @@ mod tests {
         assert_eq!(reverted, [(1, Some(2)), (2, Some(2))]);
     }
 
-    /// Memoria: se recortan los procesos de fondo (ni el juego ni los protegidos), se purga
-    /// la standby y el journal no cambia.
+    /// Memoria: se recortan los procesos de fondo (no los protegidos), se purga la standby y el
+    /// journal no cambia.
     #[test]
     fn memory_ops_trim_the_background_and_leave_no_journal() {
         let m = MockPlatform::new(4);
         let a = m.spawn(1, "a.exe", "/a", 1);
         let csrss = m.spawn(2, "csrss.exe", "/csrss", 1);
+        let store = MemoryStore::default();
+        let engine = Engine::new(&m, &store);
+        let mut req = request(&[]);
+        req.memory = MemoryOp::ALL.to_vec();
+        let report = engine.apply(&req).unwrap();
+        assert_eq!(report.failed(), 0, "{report:?}");
+        assert_eq!(m.trims(&a).unwrap(), 1);
+        assert_eq!(m.trims(&csrss).unwrap(), 0, "protegido");
+        assert_eq!(m.standby_purges(), 1);
+        assert!(store.load().unwrap().entries.is_empty());
+    }
+
+    /// P17: con el juego en marcha no se libera memoria (da tirones); se salta con el motivo y
+    /// el resto se aplica.
+    #[test]
+    fn memory_ops_are_skipped_while_the_game_runs() {
+        let m = MockPlatform::new(4);
+        let a = m.spawn(1, "a.exe", "/a", 1);
         let game = m.spawn(9, "game.exe", "/game", 1);
         let store = MemoryStore::default();
         let engine = Engine::new(&m, &store);
         let mut req = request(&[]);
         req.memory = MemoryOp::ALL.to_vec();
-        req.game = boost(&game, Priority::Normal, false).game;
+        req.game = boost(&game, Priority::High, false).game;
         let report = engine.apply(&req).unwrap();
-        assert_eq!(report.failed(), 0, "{report:?}");
-        assert_eq!(m.trims(&a).unwrap(), 1);
-        assert_eq!(m.trims(&csrss).unwrap(), 0, "protegido");
-        assert_eq!(m.trims(&game).unwrap(), 0, "el juego");
-        assert_eq!(m.standby_purges(), 1);
-        assert!(
-            store
-                .load()
-                .unwrap()
-                .entries
-                .iter()
-                .all(|e| matches!(e.change, Change::Priority { .. })),
-            "solo la prioridad del juego"
+        assert_eq!(m.trims(&a).unwrap(), 0);
+        assert_eq!(m.standby_purges(), 0);
+        let skipped: Vec<_> = report
+            .lines
+            .iter()
+            .filter(|l| matches!(l.outcome, Outcome::Skipped(_)))
+            .map(|l| l.what.as_str())
+            .collect();
+        assert_eq!(skipped, ["memory-trim", "standby-purge"], "{report:?}");
+        assert_eq!(
+            m.priority(&game).unwrap(),
+            Priority::High,
+            "el resto se aplica"
         );
     }
 
