@@ -669,6 +669,82 @@ fn adapter_files(
     Ok(plan.writes)
 }
 
+/// Resultado de una captura de «Medir» (`perf-measure`, It3.1).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Measurement {
+    stats: framerush_core::FrameStats,
+    /// Un tramo por segundo, para el gráfico.
+    series: Vec<framerush_core::FrameStats>,
+}
+
+/// Mide el juego `appid` durante `seconds` con PresentMon. El proceso medido es, de los que
+/// están bajo la carpeta del juego, el que más memoria usa (PLAN.md, `perf-measure`). Sin
+/// privilegios para la sesión ETW pasa por el helper si está abierto.
+#[cfg(windows)]
+pub fn measure_fps(
+    appid: u32,
+    seconds: u32,
+    helper: Option<Elevated>,
+    lang: Lang,
+) -> Result<Measurement> {
+    let processes = framerush_platform::scan_processes().context(lang.pick(
+        "no se pudo listar los procesos",
+        "could not list the processes",
+    ))?;
+    let targets = game_targets(appid, &processes, lang)?;
+    let game = processes
+        .iter()
+        .filter(|p| targets.contains(&p.target))
+        .max_by_key(|p| p.memory_bytes)
+        .context(lang.pick("el juego no está abierto", "the game is not running"))?;
+    let elevated = helper.is_some();
+    let platform = match helper {
+        Some(h) => framerush_platform::WindowsPlatform::with_helper(h),
+        None => framerush_platform::WindowsPlatform::new(),
+    };
+    tracing::info!(game = %game.name, pid = game.target.pid, seconds, "medición de FPS");
+    let frames = platform
+        .capture_frametimes(&game.target, seconds)
+        .map_err(|e| match e {
+            PlatformError::AccessDenied(_) if !elevated => anyhow::anyhow!(lang.pick(
+                "medir los FPS pide admin: pulsa el botón de administrador y vuelve a medir",
+                "measuring FPS needs admin: press the administrator button and measure again",
+            )),
+            e => anyhow::anyhow!(e.message(lang)),
+        })?;
+    let stats = framerush_core::frame_stats(&frames).with_context(|| {
+        lang.pick(
+            format!(
+                "PresentMon no registró ningún fotograma de {} en {seconds} s",
+                game.name
+            ),
+            format!(
+                "PresentMon recorded no frames of {} in {seconds} s",
+                game.name
+            ),
+        )
+    })?;
+    tracing::info!(?stats, "medición de FPS hecha");
+    Ok(Measurement {
+        stats,
+        series: framerush_core::frame_windows(&frames, 1000.0),
+    })
+}
+
+#[cfg(not(windows))]
+pub fn measure_fps(
+    _appid: u32,
+    _seconds: u32,
+    _helper: Option<Elevated>,
+    lang: Lang,
+) -> Result<Measurement> {
+    anyhow::bail!(lang.pick(
+        "medir los FPS solo está implementado en Windows por ahora",
+        "measuring FPS is only implemented on Windows for now",
+    ))
+}
+
 /// Watchdog: el juego se cerró y se deshace lo de sesión (lo persistente queda hasta
 /// Restaurar, P5).
 pub fn revert_session(helper: Option<Elevated>, lang: Lang) -> Result<Outcomes> {

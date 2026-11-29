@@ -333,12 +333,58 @@
     $$('[data-setting="cpu-affinity-cores"] input').forEach(x => { x.disabled = ac || !(aff && aff.checked); });
   }
 
-  /* ---------- Rendimiento (antes/después) ---------- */
-  /* Sin medición de FPS no hay antes/después: el gráfico queda vacío. */
+  /* ---------- Rendimiento (antes/después, It3.1) ---------- */
+  /* perf-metric: qué campo de las estadísticas se dibuja, cómo se escribe y si más es mejor. */
+  const PERF_METRIC = {
+    fps: { key: 'avgFps', fmt: v => `${Math.round(v)} FPS`, up: true },
+    frametime: { key: 'avgFrametimeMs', fmt: v => `${v.toFixed(1)} ms`, up: false },
+    low1: { key: 'low1Fps', fmt: v => `${Math.round(v)} FPS`, up: true },
+  };
+  const perfMetric = () => PERF_METRIC[$('[data-setting="perf-metric"] .on')?.dataset.m] || PERF_METRIC.frametime;
+
+  /* Las dos curvas con la misma escala vertical; el resumen compara la captura entera. */
   function renderPerf() {
-    $('#perfBefore').setAttribute('points', '');
-    $('#perfAfter').setAttribute('points', '');
-    setText('.perfSum', t('perf-none'));
+    const m = perfMetric(), p = S.perf || {};
+    const W = 396, H = 60, series = [p.before, p.after].map(x => x ? x.series.map(s => s[m.key]) : []);
+    const all = series.flat(), lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+    const line = v => v.length < 2 ? '' : v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 2 - (x - lo) / span * (H - 4)).toFixed(1)}`).join(' ');
+    $('#perfBefore').setAttribute('points', line(series[0]));
+    $('#perfAfter').setAttribute('points', line(series[1]));
+    DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
+    if (S.perfBusy) return;
+    setText('.perfSum', perfSummary(m, p) || t(D.caps.fps ? 'perf-none' : 'perf-unavailable'));
+  }
+
+  function perfSummary(m, p) {
+    if (!p.before) return '';
+    const b = p.before.stats[m.key];
+    if (!p.after) return t('perf-before', { value: m.fmt(b) });
+    const a = p.after.stats[m.key], d = b ? (a - b) / b * 100 : 0;
+    return t('perf-compare', { before: m.fmt(b), after: m.fmt(a), delta: `${d >= 0 ? '+' : ''}${d.toFixed(0)} %` });
+  }
+
+  /*
+   * perf-measure: captura sin cambios, aplica lo marcado (como «Aplicar», con sus confirmaciones)
+   * y captura otra vez. Si no se aplica nada, se queda solo con el «antes».
+   */
+  async function measure(btn) {
+    const g = D.games[S.game];
+    if (!g || !g.running) { toast(t('perf-need-game')); return; }
+    const s = +(first('perf-capture-window')?.value || 60);
+    const step = async key => { setText('.perfSum', t(key, { s })); return api.measureFps(g.appid, s); };
+    btn.disabled = true; S.perfBusy = true; S.perf = {};
+    try {
+      S.perf.before = await step('perf-before-running');
+      renderPerf();
+      if (!await apply()) { S.perfBusy = false; toast(t('perf-not-applied')); return; }
+      S.perf.after = await step('perf-after-running');
+      S.perfBusy = false;
+      toast(t('perf-done', { summary: perfSummary(perfMetric(), S.perf) }));
+    } catch (err) {
+      toast(t('perf-error', { error: String(err && err.message ? err.message : err) }));
+    } finally {
+      S.perfBusy = false; btn.disabled = false; renderPerf();
+    }
   }
 
   /* ---------- Sesión ---------- */
@@ -542,6 +588,8 @@
     if (S.turbo) armTurbo(null, false); /* ya vigila el juego: no hace falta el reintento */
     if (r && r.done) S.hist.push(r.done);
     sess(); syncLimited();
+    /* perf-measure: el «después» solo tiene sentido si algo se aplicó. */
+    return !!(r && r.done);
   }
 
   /*
@@ -783,7 +831,7 @@
   /* ---------- Segmentados ---------- */
   function onSeg(id, b) {
     if (id === 'power-plan') { S.plan = +b.dataset.i; renderPower(); }
-    if (id === 'perf-metric') setText('.chartLbl', b.textContent);
+    if (id === 'perf-metric') { setText('.chartLbl', b.textContent); renderPerf(); }
     if (id === 'game-priority') {
       const box = $('#rtBox');
       if (b.dataset.v === 'realtime' && !S.rt) {
@@ -970,6 +1018,7 @@
     if (id === 'profile-save') saveProfile();
     if (id === 'launch-options-copy') copyLaunchOptions();
     if (id === 'export-diagnostics') exportDiagnostics(el);
+    if (id === 'perf-measure') measure(el);
     if (id === 'always-on-top') { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', on); el.classList.toggle('on', on); api.win('always-on-top', on); }
   });
 

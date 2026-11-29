@@ -57,8 +57,23 @@ struct Caps {
     timer: bool,
     /// `write` si se puede fijar la GPU del exe; `null` si no hay nada que elegir.
     gpu: Option<&'static str>,
-    /// Fuente de FPS; `null` mientras no haya medición (PresentMon/MangoHud llegan en M4).
+    /// Fuente de FPS: `presentmon` si está instalado junto a la app; `null` sin medición
+    /// (MangoHud en Linux aún no está).
     fps: Option<&'static str>,
+}
+
+/// Con qué se miden los FPS en este equipo (`perf-measure`).
+fn fps_source() -> Option<&'static str> {
+    #[cfg(windows)]
+    {
+        framerush_platform::WindowsPlatform::new()
+            .frame_capture_available()
+            .then_some("presentmon")
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -359,7 +374,7 @@ pub fn build(sensors: SensorInfo, phase: &dyn Fn(&'static str), lang: Lang) -> R
             affinity: caps.affinity,
             timer: false,
             gpu: (windows && gpu_pref.is_some()).then_some("write"),
-            fps: None,
+            fps: fps_source(),
         },
         available,
         processes: rows(&plans, &session_targets()),

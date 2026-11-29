@@ -82,6 +82,12 @@
     launchGame(appid) { return T.core.invoke('launch_game', { appid, lang: lang() }); },
 
     /*
+     * «Medir» (perf-measure, It3.1): FPS del juego durante `seconds` con PresentMon.
+     * { stats: { frames, avgFps, low1Fps, avgFrametimeMs }, series: [igual, uno por segundo] }.
+     */
+    measureFps(appid, seconds) { return T.core.invoke('measure_fps', { appid, seconds, lang: lang() }); },
+
+    /*
      * P4 (la decisión vive en launch.rs): armTurbo marca el juego lanzado con «Jugar ahora» (null
      * lo quita; fresh = lanzamiento nuevo, con su reintento) y setAutoApply pasa profile-auto-apply.
      * game-launched llega con action = { kind: 'turbo', retry } | { kind: 'profile' } |
