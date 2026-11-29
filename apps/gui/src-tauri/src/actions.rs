@@ -673,7 +673,10 @@ fn adapter_files(
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Measurement {
+    /// Incluye el 0,1 % low, los tirones, la CPU y GPU ocupadas y qué limita (`bound`).
     stats: framerush_core::FrameStats,
+    /// Múltiplo de la mediana del frametime a partir del que un fotograma es un tirón.
+    stutter_factor: f64,
     /// Un tramo por segundo, para el gráfico.
     series: Vec<framerush_core::FrameStats>,
 }
@@ -705,7 +708,7 @@ pub fn measure_fps(
     };
     tracing::info!(game = %game.name, pid = game.target.pid, seconds, "medición de FPS");
     let frames = platform
-        .capture_frametimes(&game.target, seconds)
+        .capture_frames(&game.target, seconds)
         .map_err(|e| match e {
             PlatformError::AccessDenied(_) if !elevated => anyhow::anyhow!(lang.pick(
                 "medir los FPS pide admin: pulsa el botón de administrador y vuelve a medir",
@@ -713,7 +716,7 @@ pub fn measure_fps(
             )),
             e => anyhow::anyhow!(e.message(lang)),
         })?;
-    let stats = framerush_core::frame_stats(&frames).with_context(|| {
+    let stats = framerush_core::sample_stats(&frames).with_context(|| {
         lang.pick(
             format!(
                 "PresentMon no registró ningún fotograma de {} en {seconds} s",
@@ -725,11 +728,15 @@ pub fn measure_fps(
             ),
         )
     })?;
-    let series = framerush_core::frame_windows(&frames, 1000.0);
+    let series = framerush_core::sample_windows(&frames, 1000.0);
     // FPS de cada segundo, para ver en el log si una caída es al principio o dura toda la captura.
     let per_second: Vec<u32> = series.iter().map(|s| s.avg_fps.round() as u32).collect();
     tracing::info!(?stats, ?per_second, "medición de FPS hecha");
-    Ok(Measurement { stats, series })
+    Ok(Measurement {
+        stats,
+        stutter_factor: framerush_core::STUTTER_FACTOR,
+        series,
+    })
 }
 
 #[cfg(not(windows))]
