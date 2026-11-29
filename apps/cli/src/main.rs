@@ -9,6 +9,8 @@
 //! monitor a su máxima frecuencia (`refresh-rate-max`). `sensors` llega
 //! en M2.
 //! `turbo` (solo Windows) lanza el juego de Steam, congela el fondo y lo deshace al salir.
+//! `bench` (solo Windows) alterna capturas sin cambios (A) y con el plan de `apply` (B) en el
+//! juego abierto y da un veredicto según el ruido entre capturas.
 //!
 //! Lo que pide admin lo hace `framerush-helper` (junto al ejecutable), que se abre con UAC solo
 //! cuando hace falta: `apply --admin` con ajustes que lo piden, o `undo`/`revert` de cambios
@@ -24,6 +26,8 @@
 //! Las opciones del adaptador del juego (`--tune`, `--lock`, `--fps-cap`, `--bench`) son opt-in
 //! y van al juego de `--appid` (aunque esté cerrado) o al de Steam en marcha.
 
+#[cfg(windows)]
+mod bench;
 #[cfg(any(windows, target_os = "linux"))]
 mod turbo;
 
@@ -132,6 +136,13 @@ enum Command {
         #[arg(long, default_value_t = 60)]
         seconds: u32,
     },
+    /// Prueba A/B en el juego abierto: alterna capturas sin cambios (A, tras restaurar) y con
+    /// el plan de `apply` (B, las mismas opciones) durante `--rounds` rondas y da, para el FPS
+    /// medio y el 1 % low, media ± desviación de cada lado, Δ y si es mejora, empeora o queda
+    /// dentro del ruido. Necesita `--game` y no arranca con una sesión abierta. Sin `--yes`
+    /// solo muestra lo que haría.
+    #[cfg(windows)]
+    Bench(bench::BenchArgs),
     /// Para el instalador: añade (o quita con `--remove`) la carpeta de este ejecutable al
     /// `PATH` del sistema. Pide admin.
     #[cfg(windows)]
@@ -331,6 +342,8 @@ fn run_command(command: Command) -> Result<()> {
         Command::Steam => steam(),
         #[cfg(windows)]
         Command::Fps { game, seconds } => fps(&game, seconds),
+        #[cfg(windows)]
+        Command::Bench(args) => bench::bench(&args),
         #[cfg(any(windows, target_os = "linux"))]
         Command::Turbo(args) => turbo(&args),
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -1973,12 +1986,26 @@ fn run(op: Op<'_>) -> Result<Report> {
 /// la sesión y así no pide UAC en cada re-escaneo.
 #[cfg(windows)]
 fn platform_for(op: &Op<'_>) -> Result<framerush_platform::WindowsPlatform> {
-    use framerush_platform::{Helper, SystemTweaks, WindowsPlatform};
+    use framerush_platform::{Helper, WindowsPlatform};
+
+    Ok(if needs_helper(op)? {
+        println!("Hay cambios que piden admin: se abre el helper elevado (UAC).");
+        let helper = Helper::launch(&helper_exe()?).context("no se pudo abrir el helper")?;
+        WindowsPlatform::with_helper(helper)
+    } else {
+        WindowsPlatform::new()
+    })
+}
+
+/// `true` si `op` toca algo que pide admin, y por tanto el helper elevado.
+#[cfg(windows)]
+fn needs_helper(op: &Op<'_>) -> Result<bool> {
+    use framerush_platform::{SystemTweaks, WindowsPlatform};
 
     let store = store()?;
     let unelevated = WindowsPlatform::new();
     let admin = |t: Tweak| unelevated.tweak_requires_admin(t);
-    let needs_helper = match &op {
+    Ok(match &op {
         Op::Apply(request) => {
             request.tweaks.iter().any(|t| admin(*t))
                 || !request.memory.is_empty()
@@ -2002,13 +2029,6 @@ fn platform_for(op: &Op<'_>) -> Result<framerush_platform::WindowsPlatform> {
             }) || foreign(pending.iter().filter_map(|c| c.target()))?
         }
         Op::ResumeForeign(targets) => foreign(targets.iter())?,
-    };
-    Ok(if needs_helper {
-        println!("Hay cambios que piden admin: se abre el helper elevado (UAC).");
-        let helper = Helper::launch(&helper_exe()?).context("no se pudo abrir el helper")?;
-        WindowsPlatform::with_helper(helper)
-    } else {
-        unelevated
     })
 }
 
