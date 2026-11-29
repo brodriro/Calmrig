@@ -8,6 +8,8 @@ pub enum Kind {
     CpuTemperature,
     GpuTemperature,
     Fan,
+    /// Frecuencia efectiva de la CPU (para ver el throttling junto a la temperatura).
+    CpuFrequency,
 }
 
 /// Valor leído. Nunca hay un 0 de relleno: lo que no se puede leer es `None` en [`Sensor`].
@@ -21,6 +23,12 @@ pub enum Reading {
     },
     /// Velocidad del ventilador en % de la máxima, cuando la fuente no da RPM.
     Percent(u32),
+    /// Frecuencia en MHz y, si la fuente lo da, el rendimiento en % del nominal (más de 100
+    /// con turbo, menos con throttling).
+    Mhz {
+        value: u32,
+        percent_of_nominal: Option<u32>,
+    },
 }
 
 impl fmt::Display for Reading {
@@ -33,6 +41,11 @@ impl fmt::Display for Reading {
             } => write!(f, "{value} RPM (objetivo)"),
             Reading::Rpm { value, .. } => write!(f, "{value} RPM"),
             Reading::Percent(p) => write!(f, "{p} %"),
+            Reading::Mhz {
+                value,
+                percent_of_nominal: Some(p),
+            } => write!(f, "{value} MHz ({p} % del nominal)"),
+            Reading::Mhz { value, .. } => write!(f, "{value} MHz"),
         }
     }
 }
@@ -45,6 +58,8 @@ pub enum Label {
     Named(String),
     /// Ventilador sin nombre propio de `device`; `number` (desde 1) si tiene varios.
     Fan { device: String, number: Option<u32> },
+    /// Frecuencia de `device` (p. ej. «CPU · frecuencia»).
+    Frequency { device: String },
 }
 
 impl fmt::Display for Label {
@@ -56,6 +71,7 @@ impl fmt::Display for Label {
                 number: Some(n),
             } => write!(f, "{device} · ventilador {n}"),
             Label::Fan { device, .. } => write!(f, "{device} · ventilador"),
+            Label::Frequency { device } => write!(f, "{device} · frecuencia"),
         }
     }
 }
@@ -102,5 +118,20 @@ mod tests {
         };
         assert_eq!(rpm.to_string(), "1800 RPM (objetivo)");
         assert_eq!(Reading::Celsius(61.4).to_string(), "61 °C");
+        let freq = Sensor {
+            id: "pdh:cpu:freq".into(),
+            label: Label::Frequency {
+                device: "CPU".into(),
+            },
+            kind: Kind::CpuFrequency,
+            reading: Some(Reading::Mhz {
+                value: 2622,
+                percent_of_nominal: Some(109),
+            }),
+        };
+        assert_eq!(
+            freq.to_string(),
+            "CPU · frecuencia: 2622 MHz (109 % del nominal)"
+        );
     }
 }

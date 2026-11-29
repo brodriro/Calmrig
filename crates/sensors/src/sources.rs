@@ -1,6 +1,7 @@
 //! Qué fuentes de sensores tiene el equipo. El orden es el de preferencia: NVML (y hwmon en
 //! Linux), después el EC de los portátiles gaming de Acer en Windows y, como último recurso y
-//! solo si nada da ventiladores, el tacómetro de la GPU por NVAPI.
+//! solo si nada da ventiladores, el tacómetro de la GPU por NVAPI. En Windows se añade al
+//! final la frecuencia efectiva de la CPU por PDH (sin admin).
 
 use crate::{Kind, NvidiaGpus, SensorProvider};
 #[cfg(windows)]
@@ -83,6 +84,14 @@ fn detect_with(#[cfg(windows)] platform: framerush_platform::WindowsPlatform) ->
     }
     #[cfg(not(windows))]
     let _ = has_fans;
+    // Después de `has`: su primera lectura espera a tener dos muestras (1 s).
+    #[cfg(windows)]
+    {
+        checked.push(crate::cpu_frequency::SOURCE);
+        if let Some(freq) = crate::cpu_frequency::CpuFrequency::open() {
+            providers.push(Box::new(freq));
+        }
+    }
     Sources {
         providers,
         checked,

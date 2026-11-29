@@ -899,10 +899,12 @@ pub struct SensorView {
     source: Option<&'static str>,
     kind: &'static str,
     value: Option<f32>,
-    /// `c`, `rpm` o `pct`.
+    /// `c`, `rpm`, `pct` o `mhz`.
     unit: Option<&'static str>,
     /// RPM objetivo del driver, no medidas (V13).
     target: bool,
+    /// Con `mhz`: rendimiento en % del nominal, si la fuente lo da.
+    percent_of_nominal: Option<u32>,
 }
 
 pub fn sensor_views(sensors: &[Sensor]) -> Vec<SensorView> {
@@ -913,11 +915,19 @@ pub fn sensor_views(sensors: &[Sensor]) -> Vec<SensorView> {
                 Some(Reading::Celsius(c)) => (Some(c), Some("c"), false),
                 Some(Reading::Rpm { value, target }) => (Some(value as f32), Some("rpm"), target),
                 Some(Reading::Percent(p)) => (Some(p as f32), Some("pct"), false),
+                Some(Reading::Mhz { value, .. }) => (Some(value as f32), Some("mhz"), false),
                 None => (None, None, false),
+            };
+            let percent_of_nominal = match s.reading {
+                Some(Reading::Mhz {
+                    percent_of_nominal, ..
+                }) => percent_of_nominal,
+                _ => None,
             };
             let (label, fan, fan_number) = match &s.label {
                 Label::Named(name) => (name.clone(), false, None),
                 Label::Fan { device, number } => (device.clone(), true, *number),
+                Label::Frequency { device } => (device.clone(), false, None),
             };
             SensorView {
                 id: s.id.clone(),
@@ -929,16 +939,19 @@ pub fn sensor_views(sensors: &[Sensor]) -> Vec<SensorView> {
                     Some("hwmon") => Some("hwmon"),
                     Some("nvapi") => Some("NVAPI"),
                     Some("acer") => Some("Acer EC"),
+                    Some("pdh") => Some("PDH"),
                     _ => None,
                 },
                 kind: match s.kind {
                     Kind::CpuTemperature => "cpu",
                     Kind::GpuTemperature => "gpu",
                     Kind::Fan => "fan",
+                    Kind::CpuFrequency => "cpu-freq",
                 },
                 value,
                 unit,
                 target,
+                percent_of_nominal,
             }
         })
         .collect()
