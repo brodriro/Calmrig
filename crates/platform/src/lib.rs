@@ -4,6 +4,7 @@
 
 mod data;
 mod error;
+mod frame;
 mod hardware;
 mod lang;
 #[cfg(target_os = "linux")]
@@ -23,6 +24,7 @@ mod xdg;
 
 pub use data::data_dir;
 pub use error::{PlatformError, Result};
+pub use frame::FrameSample;
 pub use hardware::HardwareChange;
 pub use lang::Lang;
 #[cfg(target_os = "linux")]

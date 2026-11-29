@@ -16,8 +16,9 @@
 
 use super::AcerQuery;
 use crate::{
-    DefenderExclusion, GameTuning, MemoryControl, PlatformError, Priority, ProcessControl, Result,
-    SavedValue, SecurityTweaks, ServiceControl, SystemTweaks, Target, Tweak,
+    DefenderExclusion, FrameSample, GameTuning, MemoryControl, PlatformError, Priority,
+    ProcessControl, Result, SavedValue, SecurityTweaks, ServiceControl, SystemTweaks, Target,
+    Tweak,
 };
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -103,7 +104,7 @@ struct Policy {
     /// Lista blanca de exclusiones de Defender: solo carpetas y exes de juegos instalados.
     may_exclude: fn(&DefenderExclusion) -> bool,
     /// La medición de FPS (PresentMon junto al helper; en los tests, una de prueba).
-    capture: fn(&Target, u32) -> Result<Vec<f64>>,
+    capture: fn(&Target, u32) -> Result<Vec<FrameSample>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,15 +114,15 @@ enum Response {
     Value(u64),
     /// Estado de un ajuste ([`Request::ReadTweak`]).
     Saved(Vec<SavedValue>),
-    /// Ms entre fotogramas de una medición ([`Request::TakeCapture`]).
-    Frames(Vec<f64>),
+    /// Fotogramas de una medición ([`Request::TakeCapture`]).
+    Frames(Vec<FrameSample>),
     /// La medición aún no ha terminado.
     Pending,
     Failed(String),
 }
 
 /// Medición de FPS en curso en el helper.
-type Capture = Option<std::thread::JoinHandle<Result<Vec<f64>>>>;
+type Capture = Option<std::thread::JoinHandle<Result<Vec<FrameSample>>>>;
 
 /// Cuánto se espera a que el helper cree el pipe una vez aceptado el UAC.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -274,7 +275,7 @@ impl Helper {
 
     /// Mide en el helper y espera al resultado preguntando cada 250 ms; entre pregunta y
     /// pregunta el pipe queda libre para otras peticiones.
-    pub(super) fn capture_frametimes(&self, target: &Target, seconds: u32) -> Result<Vec<f64>> {
+    pub(super) fn capture_frames(&self, target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
         self.call(&Request::StartCapture(target.clone(), seconds))?;
         // El helper corta PresentMon a los `seconds + GRACE`; aquí se espera algo más.
         let deadline =
@@ -740,8 +741,17 @@ mod tests {
             // Medición de prueba: tarda un poco y da `seconds` fotogramas de PID ms.
             capture: |t, seconds| {
                 std::thread::sleep(Duration::from_millis(300));
-                Ok(vec![f64::from(t.pid); seconds as usize])
+                Ok(vec![test_frame(t.pid); seconds as usize])
             },
+        }
+    }
+
+    /// Fotograma de la medición de prueba: con CPU y sin GPU, para ver que pasan por el pipe.
+    fn test_frame(pid: u32) -> FrameSample {
+        FrameSample {
+            frametime_ms: f64::from(pid),
+            cpu_busy_ms: Some(1.5),
+            gpu_busy_ms: None,
         }
     }
 
@@ -862,8 +872,11 @@ mod tests {
                 other => break other,
             }
         };
-        assert_eq!(first, Response::Frames(vec![30.0; 3]));
-        assert_eq!(client.capture_frametimes(&game, 2).unwrap(), vec![30.0; 2]);
+        assert_eq!(first, Response::Frames(vec![test_frame(30); 3]));
+        assert_eq!(
+            client.capture_frames(&game, 2).unwrap(),
+            vec![test_frame(30); 2]
+        );
         assert!(client.exchange(&Request::TakeCapture).is_err());
         assert!(client.call(&Request::StartCapture(game, 0)).is_err());
 

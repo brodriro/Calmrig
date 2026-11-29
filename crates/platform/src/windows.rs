@@ -45,9 +45,9 @@ use registry::Hive;
 use crate::scan::target_of;
 use crate::{
     Battery, Capabilities, CapabilitySet, Cpu, DefenderExclusion, Display, DisplayControl,
-    GameFiles, GameTuning, Gpu, Inventory, MemoryControl, PlatformError, PowerControl, PowerPlan,
-    Priority, ProcessControl, ProcessInfo, Result, SavedData, SavedValue, SecurityTweaks,
-    ServiceControl, ServiceState, SystemTweaks, Target, Tweak, scan_processes,
+    FrameSample, GameFiles, GameTuning, Gpu, Inventory, MemoryControl, PlatformError, PowerControl,
+    PowerPlan, Priority, ProcessControl, ProcessInfo, Result, SavedData, SavedValue,
+    SecurityTweaks, ServiceControl, ServiceState, SystemTweaks, Target, Tweak, scan_processes,
 };
 use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -181,17 +181,25 @@ impl WindowsPlatform {
         presentmon::locate().is_some()
     }
 
-    /// Ms entre fotogramas de `target` durante `seconds` (bloquea ese tiempo).
-    pub fn capture_frametimes(&self, target: &Target, seconds: u32) -> Result<Vec<f64>> {
+    /// Fotogramas de `target` durante `seconds`, con la CPU y la GPU de cada uno si PresentMon
+    /// las da (bloquea ese tiempo).
+    pub fn capture_frames(&self, target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
         match (self.capture_here(target, seconds), &self.helper) {
             (Err(PlatformError::AccessDenied(_)), Some(helper)) => {
-                helper.capture_frametimes(target, seconds)
+                helper.capture_frames(target, seconds)
             }
             (result, _) => result,
         }
     }
 
-    fn capture_here(&self, target: &Target, seconds: u32) -> Result<Vec<f64>> {
+    /// Ms entre fotogramas de `target` durante `seconds` (bloquea ese tiempo): solo el frametime
+    /// de [`Self::capture_frames`].
+    pub fn capture_frametimes(&self, target: &Target, seconds: u32) -> Result<Vec<f64>> {
+        let frames = self.capture_frames(target, seconds)?;
+        Ok(frames.iter().map(|f| f.frametime_ms).collect())
+    }
+
+    fn capture_here(&self, target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
         presentmon::check_seconds(seconds)?;
         self.revalidate(target)?;
         let exe = presentmon::locate().ok_or(PlatformError::Unsupported(

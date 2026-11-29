@@ -6,7 +6,7 @@
 //! El ejecutable es siempre el que está junto al exe de este proceso: el helper elevado nunca
 //! lanza una ruta que mande el cliente.
 
-use crate::{PlatformError, Result};
+use crate::{FrameSample, PlatformError, Result};
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -41,14 +41,15 @@ pub(crate) fn check_seconds(seconds: u32) -> Result<()> {
     }
 }
 
-/// Mide `pid` durante `seconds` y devuelve los ms entre fotogramas de su cadena principal.
-pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<f64>> {
+/// Mide `pid` durante `seconds` y devuelve los fotogramas de su cadena principal.
+pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>> {
     check_seconds(seconds)?;
     let mut child = Command::new(exe)
         .args(["--process_id", &pid.to_string()])
         .args(["--timed", &seconds.to_string(), "--terminate_after_timed"])
         // Sin `--v2_metrics`: con ella las columnas pasan a `FrameTime`, `CPUBusy`… y desaparece
-        // `MsBetweenPresents` (probado con la 2.6.0 el 2026-11-29).
+        // `MsBetweenPresents` (probado con la 2.6.0 el 2026-11-29). Tampoco `--no_track_gpu`,
+        // que quita `MsGPUBusy` (README-ConsoleApplication.md de la v2.6.0).
         .args(["--output_stdout", "--no_console_stats"])
         // Nombre propio por proceso de FrameRush; si quedó una sesión colgada, se reemplaza.
         .args([
@@ -109,10 +110,12 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<f64>> {
     }
 }
 
-/// `MsBetweenPresents` de las filas de `pid` en el CSV de PresentMon. Si el proceso tiene varias
-/// cadenas de intercambio (`SwapChainAddress`), se queda con la que más fotogramas tiene: la
-/// del juego. Las filas sin un número (`NA`) no cuentan.
-fn parse(csv: &str, pid: u32) -> Vec<f64> {
+/// Fotogramas de `pid` en el CSV de PresentMon: `MsBetweenPresents` y, si están, `MsCPUBusy` y
+/// `MsGPUBusy` (columnas por defecto de la consola 2.6.0, README-ConsoleApplication.md). Si el
+/// proceso tiene varias cadenas de intercambio (`SwapChainAddress`), se queda con la que más
+/// fotogramas tiene: la del juego. Las filas sin frametime (`NA`) no cuentan; un `NA` en CPU o
+/// GPU deja solo ese dato en `None`.
+fn parse(csv: &str, pid: u32) -> Vec<FrameSample> {
     let mut lines = csv.lines();
     let Some(header) = lines.next() else {
         return Vec::new();
@@ -126,9 +129,11 @@ fn parse(csv: &str, pid: u32) -> Vec<f64> {
     ) else {
         return Vec::new();
     };
+    // Opcionales: sin ellas el fotograma sigue valiendo, sin el dato de CPU o GPU.
+    let (cpu_col, gpu_col) = (at("MsCPUBusy"), at("MsGPUBusy"));
     let app_first = cols.first() == Some(&"Application");
     let pid = pid.to_string();
-    let mut chains: Vec<(String, Vec<f64>)> = Vec::new();
+    let mut chains: Vec<(String, Vec<FrameSample>)> = Vec::new();
     for line in lines {
         let fields: Vec<&str> = line.trim().split(',').collect();
         // PresentMon no entrecomilla: una coma en el nombre del proceso (la primera columna)
@@ -143,24 +148,31 @@ fn parse(csv: &str, pid: u32) -> Vec<f64> {
         if get(pid_col) != Some(pid.as_str()) {
             continue;
         }
-        let Some(ms) = get(ms_col)
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|v| v.is_finite() && *v > 0.0)
-        else {
+        let number = |col: Option<usize>| {
+            col.and_then(get)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+        };
+        let Some(ms) = number(Some(ms_col)).filter(|v| *v > 0.0) else {
             continue;
+        };
+        let frame = FrameSample {
+            frametime_ms: ms,
+            cpu_busy_ms: number(cpu_col).filter(|v| *v >= 0.0),
+            gpu_busy_ms: number(gpu_col).filter(|v| *v >= 0.0),
         };
         let chain = get(chain_col).unwrap_or_default();
         match chains.iter_mut().find(|(c, _)| c == chain) {
-            Some((_, times)) => times.push(ms),
-            None => chains.push((chain.to_owned(), vec![ms])),
+            Some((_, frames)) => frames.push(frame),
+            None => chains.push((chain.to_owned(), vec![frame])),
         }
     }
     // `max_by_key` se queda con el último empate; `rev` hace que gane la primera cadena vista.
     chains
         .into_iter()
         .rev()
-        .max_by_key(|(_, times)| times.len())
-        .map(|(_, times)| times)
+        .max_by_key(|(_, frames)| frames.len())
+        .map(|(_, frames)| frames)
         .unwrap_or_default()
 }
 
@@ -171,10 +183,19 @@ mod tests {
     /// Cabecera real de PresentMon 2.6.0 sin opciones de métricas (probado el 2026-11-29).
     const HEADER: &str = "Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,TimeInMs,MsBetweenSimulationStart,MsBetweenPresents,MsBetweenDisplayChange,MsInPresentAPI,MsRenderPresentLatency,MsUntilDisplayed,CPUStartTimeInMs,MsBetweenAppStart,MsCPUBusy,MsCPUWait,MsGPULatency,MsGPUTime,MsGPUBusy,MsGPUWait,MsAnimationError,AnimationTime,MsFlipDelay,MsAllInputToPhotonLatency,MsClickToPhotonLatency";
 
-    fn row(app: &str, pid: u32, chain: &str, ms: &str) -> String {
+    /// Fila con `MsBetweenPresents`, `MsCPUBusy` y `MsGPUBusy` dados.
+    fn row_with(app: &str, pid: u32, chain: &str, ms: &str, cpu: &str, gpu: &str) -> String {
         format!(
-            "{app},{pid},{chain},DXGI,0,0,1,Hardware: Independent Flip,1757.3,NA,{ms},6.9,0.1,0.4,2.0,754.3,6.9,6.9,0.0,0.3,6.0,1.1,5.8,NA,754.3,NA,NA,NA"
+            "{app},{pid},{chain},DXGI,0,0,1,Hardware: Independent Flip,1757.3,NA,{ms},6.9,0.1,0.4,2.0,754.3,6.9,{cpu},0.0,0.3,6.0,{gpu},5.8,NA,754.3,NA,NA,NA"
         )
+    }
+
+    fn row(app: &str, pid: u32, chain: &str, ms: &str) -> String {
+        row_with(app, pid, chain, ms, "6.9", "1.1")
+    }
+
+    fn frametimes(frames: &[FrameSample]) -> Vec<f64> {
+        frames.iter().map(|f| f.frametime_ms).collect()
     }
 
     #[test]
@@ -189,15 +210,63 @@ mod tests {
             row("cs2.exe", 42, "0x1", "7.0"),
         ]
         .join("\r\n");
-        assert_eq!(parse(&csv, 42), vec![6.9, 7.1, 7.0]);
-        assert_eq!(parse(&csv, 7), vec![1.0]);
+        assert_eq!(frametimes(&parse(&csv, 42)), vec![6.9, 7.1, 7.0]);
+        assert_eq!(frametimes(&parse(&csv, 7)), vec![1.0]);
         assert!(parse(&csv, 99).is_empty());
     }
 
     #[test]
+    fn reads_cpu_and_gpu_busy_and_na_leaves_only_that_value_out() {
+        let csv = [
+            HEADER.to_owned(),
+            row_with("cs2.exe", 42, "0x1", "7.0", "6.5", "3.2"),
+            row_with("cs2.exe", 42, "0x1", "7.2", "NA", "3.0"),
+            row_with("cs2.exe", 42, "0x1", "7.1", "6.4", "NA"),
+        ]
+        .join("\n");
+        assert_eq!(
+            parse(&csv, 42),
+            vec![
+                FrameSample {
+                    frametime_ms: 7.0,
+                    cpu_busy_ms: Some(6.5),
+                    gpu_busy_ms: Some(3.2),
+                },
+                FrameSample {
+                    frametime_ms: 7.2,
+                    cpu_busy_ms: None,
+                    gpu_busy_ms: Some(3.0),
+                },
+                FrameSample {
+                    frametime_ms: 7.1,
+                    cpu_busy_ms: Some(6.4),
+                    gpu_busy_ms: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn without_the_busy_columns_the_frametimes_still_count() {
+        let csv = "Application,ProcessID,SwapChainAddress,MsBetweenPresents\ncs2.exe,42,0x1,7.0";
+        assert_eq!(parse(csv, 42), vec![FrameSample::frametime(7.0)]);
+    }
+
+    #[test]
     fn a_comma_in_the_process_name_does_not_shift_the_columns() {
-        let csv = [HEADER.to_owned(), row("my,game.exe", 5, "0x1", "8.5")].join("\n");
-        assert_eq!(parse(&csv, 5), vec![8.5]);
+        let csv = [
+            HEADER.to_owned(),
+            row_with("my,game.exe", 5, "0x1", "8.5", "4.0", "8.0"),
+        ]
+        .join("\n");
+        assert_eq!(
+            parse(&csv, 5),
+            vec![FrameSample {
+                frametime_ms: 8.5,
+                cpu_busy_ms: Some(4.0),
+                gpu_busy_ms: Some(8.0),
+            }]
+        );
     }
 
     #[test]
