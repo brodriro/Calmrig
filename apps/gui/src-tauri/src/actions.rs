@@ -725,11 +725,11 @@ pub fn measure_fps(
             ),
         )
     })?;
-    tracing::info!(?stats, "medición de FPS hecha");
-    Ok(Measurement {
-        stats,
-        series: framerush_core::frame_windows(&frames, 1000.0),
-    })
+    let series = framerush_core::frame_windows(&frames, 1000.0);
+    // FPS de cada segundo, para ver en el log si una caída es al principio o dura toda la captura.
+    let per_second: Vec<u32> = series.iter().map(|s| s.avg_fps.round() as u32).collect();
+    tracing::info!(?stats, ?per_second, "medición de FPS hecha");
+    Ok(Measurement { stats, series })
 }
 
 #[cfg(not(windows))]

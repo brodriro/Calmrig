@@ -396,11 +396,18 @@ fn fps(query: &str, seconds: u32) -> Result<()> {
             game.name
         );
     };
-    tracing::info!(game = %game.name, seconds, ?stats, "medición de FPS");
+    // FPS de cada segundo: muestra si una caída es al principio o dura toda la captura.
+    let per_second: Vec<u32> = framerush_core::frame_windows(&frames, 1000.0)
+        .iter()
+        .map(|s| s.avg_fps.round() as u32)
+        .collect();
+    tracing::info!(game = %game.name, seconds, ?stats, ?per_second, "medición de FPS");
     println!("Fotogramas:      {}", stats.frames);
     println!("FPS medio:       {:.1}", stats.avg_fps);
     println!("1 % low:         {:.1} FPS", stats.low1_fps);
     println!("Frametime medio: {:.2} ms", stats.avg_frametime_ms);
+    let per_second: Vec<String> = per_second.iter().map(u32::to_string).collect();
+    println!("FPS por segundo: {}", per_second.join(" "));
     Ok(())
 }
 
