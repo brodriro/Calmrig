@@ -6,6 +6,9 @@
 //! Una sola plataforma para todo: si algo pide admin (el plan de B o PresentMon), el helper
 //! elevado se abre una vez y sirve para cada apply, restauración y captura. El juego nunca se
 //! relanza; una captura en la que el juego no estuvo siempre en primer plano se descarta.
+//!
+//! Con `--hotkey` cada captura empieza cuando el usuario pulsa esa tecla al arrancar un recorrido
+//! (un mapa de benchmark): así A y B miden siempre el mismo tramo, sin salir del juego.
 
 use super::{
     ApplyArgs, Native, Op, apply_with, find_game, helper_exe, needs_helper, print_report, run_on,
@@ -14,15 +17,24 @@ use super::{
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
 use framerush_core::{Comparison, FrameStats, JournalStore, Level, Report, Verdict, compare};
-use framerush_platform::{PlatformError, ProcessControl, ProcessInfo, Target, scan_processes};
+use framerush_platform::{
+    GlobalHotkey, PlatformError, ProcessControl, ProcessInfo, Target, beep, scan_processes,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::Duration;
 
 /// Cada cuánto se mira la ventana en primer plano durante una captura.
 const FOCUS_EVERY: Duration = Duration::from_millis(500);
 /// Intentos de una captura cuando el juego no está en primer plano.
 const MAX_ATTEMPTS: u32 = 3;
+/// Cuánto se espera la tecla antes de dar la prueba por abandonada.
+const HOTKEY_WAIT: Duration = Duration::from_secs(15 * 60);
+/// Pitidos (Hz, ms): listo (suena dos veces), tecla antes de tiempo y captura hecha.
+const BEEP_READY: (u32, u32) = (1000, 150);
+const BEEP_EARLY: (u32, u32) = (300, 400);
+const BEEP_DONE: (u32, u32) = (600, 300);
 
 #[derive(Debug, Args)]
 pub(super) struct BenchArgs {
@@ -38,6 +50,71 @@ pub(super) struct BenchArgs {
     /// Segundos de espera tras aplicar o restaurar antes de medir (no se miden).
     #[arg(long, default_value_t = 10)]
     warmup: u64,
+    /// Sincroniza cada captura con un recorrido (p. ej. un mapa de benchmark): tras aplicar o
+    /// restaurar y esperar `--warmup` suena un pitido doble; arranca el recorrido y pulsa esta
+    /// tecla (F1 a F11) sin salir del juego. Cada captura dura `--seconds` desde la pulsación.
+    #[arg(long, value_name = "F1..F11", value_parser = parse_function_key)]
+    hotkey: Option<u8>,
+}
+
+/// `F9` → 9. Solo F1 a F11: F12 la reserva el depurador de Windows.
+fn parse_function_key(s: &str) -> std::result::Result<u8, String> {
+    s.strip_prefix(['F', 'f'])
+        .and_then(|n| n.parse::<u8>().ok())
+        .filter(|n| (1..=11).contains(n))
+        .ok_or_else(|| format!("«{s}» no vale: usa una tecla de F1 a F11"))
+}
+
+/// La tecla de inicio: solo cuenta tras el pitido de listo; antes suena un pitido grave.
+struct Trigger {
+    key: u8,
+    armed: Arc<AtomicBool>,
+    pressed: mpsc::Receiver<()>,
+    _hotkey: GlobalHotkey,
+}
+
+impl Trigger {
+    fn new(key: u8) -> Result<Self> {
+        let armed = Arc::new(AtomicBool::new(false));
+        let (tx, pressed) = mpsc::channel();
+        let flag = Arc::clone(&armed);
+        let hotkey = GlobalHotkey::register(key, move || {
+            if flag.swap(false, Ordering::SeqCst) {
+                let _ = tx.send(());
+            } else {
+                let _ = beep(BEEP_EARLY.0, BEEP_EARLY.1);
+            }
+        })
+        .context("no se pudo preparar la tecla de inicio")?;
+        Ok(Self {
+            key,
+            armed,
+            pressed,
+            _hotkey: hotkey,
+        })
+    }
+
+    /// Pitido doble y espera a la tecla.
+    fn wait(&self) -> Result<()> {
+        while self.pressed.try_recv().is_ok() {}
+        for _ in 0..2 {
+            let _ = beep(BEEP_READY.0, BEEP_READY.1);
+        }
+        println!(
+            "Listo: arranca el recorrido y pulsa F{} en el mismo momento.",
+            self.key
+        );
+        self.armed.store(true, Ordering::SeqCst);
+        let got = self.pressed.recv_timeout(HOTKEY_WAIT);
+        self.armed.store(false, Ordering::SeqCst);
+        got.map_err(|_| {
+            anyhow!(
+                "nadie pulsó F{} en {} min: se corta la prueba",
+                self.key,
+                HOTKEY_WAIT.as_secs() / 60
+            )
+        })
+    }
 }
 
 /// Lado de la prueba.
@@ -53,6 +130,7 @@ enum Side {
 struct Bench {
     platform: Native,
     elevated: bool,
+    trigger: Option<Trigger>,
 }
 
 impl Bench {
@@ -161,10 +239,18 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
         "Deja el juego en primer plano durante toda la prueba. Si se corta, `framerush revert` \
          deja el equipo como estaba."
     );
+    let trigger = args.hotkey.map(Trigger::new).transpose()?;
+    if let Some(key) = args.hotkey {
+        println!(
+            "Con cada pitido doble, arranca el recorrido y pulsa F{key}. Un pitido grave es que \
+             pulsaste antes de tiempo; uno medio al final, que la captura terminó."
+        );
+    }
 
     let mut session = Bench {
         platform: Native::new(),
         elevated: false,
+        trigger,
     };
     // Una captura corta antes de empezar: si PresentMon pide admin, el UAC sale ahora y no a
     // mitad de la prueba.
@@ -232,8 +318,14 @@ fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<
     for attempt in 1..=MAX_ATTEMPTS {
         println!("Esperando {} s antes de medir…", args.warmup);
         std::thread::sleep(Duration::from_secs(args.warmup));
+        if let Some(trigger) = &session.trigger {
+            trigger.wait()?;
+        }
         println!("Midiendo {} s…", args.seconds);
         let (frames, focused) = session.capture_focused(&game.target, args.seconds)?;
+        if session.trigger.is_some() {
+            let _ = beep(BEEP_DONE.0, BEEP_DONE.1);
+        }
         if !focused {
             println!(
                 "El juego no estuvo en primer plano toda la captura: se descarta ({attempt}/{MAX_ATTEMPTS})."
@@ -313,6 +405,16 @@ fn verdict_name(v: Verdict) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_f1_to_f11_are_accepted_as_hotkey() {
+        assert_eq!(parse_function_key("F9"), Ok(9));
+        assert_eq!(parse_function_key("f1"), Ok(1));
+        assert_eq!(parse_function_key("F11"), Ok(11));
+        for bad in ["F12", "F0", "9", "G9", "F"] {
+            assert!(parse_function_key(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn a_row_shows_both_sides_the_delta_and_the_verdict() {
