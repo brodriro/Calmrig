@@ -1,6 +1,8 @@
 # FrameRush
 
-Herramienta en Rust para subir los FPS en juegos. Limita los procesos de fondo por niveles (**Normal**, **Agresivo** y **Extremo**), da prioridad al proceso del juego, gestiona el plan de energía y la frecuencia de la pantalla, y muestra la temperatura de la GPU y las RPM de los ventiladores. Detecta los juegos de Steam y tiene ajustes propios para Counter-Strike 2.
+Herramienta en Rust que prepara el sistema para jugar. Limita los procesos de fondo por niveles (**Normal**, **Agresivo** y **Extremo**), da prioridad al proceso del juego, gestiona el plan de energía y la frecuencia de la pantalla, y muestra la temperatura de la GPU y las RPM de los ventiladores. Detecta los juegos de Steam y tiene ajustes propios para Counter-Strike 2.
+
+**No promete más FPS.** El efecto depende de cada equipo: puede ayudar cuando hay programas de fondo que de verdad compiten con el juego por la CPU o el disco, y no puede arreglar un límite de la GPU ni un procesador que baja de frecuencia por calor. En las pruebas hechas en un portátil con Counter-Strike 2 limitado por la CPU y la CPU limitada por el calor, Agresivo y Extremo quedaron dentro de la variación entre partidas iguales. Con **Medir** puedes comprobar en tu propio PC si te sirve.
 
 > **Estado: pre-release (0.1.0), solo Windows.** El instalador no está firmado, así que Windows SmartScreen mostrará un aviso. Linux y macOS tienen una base que compila y pasa los tests, pero todavía no aplican cambios.
 
