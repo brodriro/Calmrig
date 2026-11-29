@@ -16,7 +16,7 @@ mod rule;
 mod status;
 mod watchdog;
 
-pub use bench::{Comparison, SideStats, Verdict, compare};
+pub use bench::{Comparison, SideStats, Verdict, compare, compare_lower};
 pub use engine::{
     ApplyRequest, CUSTOM_POWER_PLAN_NAME, Engine, EngineError, GameBoost, GameFileWrite,
     LOWERED_PRIORITY, OnProgress, Outcome, Progress, RefreshRate, Report, ReportLine, StatusLine,

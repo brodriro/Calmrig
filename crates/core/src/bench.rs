@@ -13,7 +13,8 @@ pub struct SideStats {
     pub sd: f64,
 }
 
-/// Veredicto de B frente a A, para métricas en las que más es mejor (FPS, 1 % low).
+/// Veredicto de B frente a A, ya orientado: «mejora» es más FPS con [`compare`] y menos tirones
+/// o milisegundos con [`compare_lower`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Verdict {
     Mejora,
@@ -29,8 +30,8 @@ pub struct Comparison {
     pub b: SideStats,
     /// Media de B − media de A.
     pub delta: f64,
-    /// `delta` en % de la media de A.
-    pub delta_pct: f64,
+    /// `delta` en % de la media de A; `None` si esa media es 0 (p. ej. ningún tirón en A).
+    pub delta_pct: Option<f64>,
     pub verdict: Verdict,
 }
 
@@ -48,19 +49,28 @@ fn sample(values: &[f64]) -> Option<SideStats> {
     })
 }
 
-/// Compara las capturas `b` con las `a` (más es mejor). Es «dentro del ruido» si |Δ| ≤ la mayor
-/// de las dos desviaciones típicas. `None` si no se puede concluir: menos de 2 valores en algún
-/// lado (sin dispersión no hay ruido con el que comparar), algún valor no finito o la media de
-/// A ≤ 0 (no hay Δ %).
+/// Compara las capturas `b` con las `a` en una métrica en la que más es mejor (FPS, lows). Es
+/// «dentro del ruido» si |Δ| ≤ la mayor de las dos desviaciones típicas. `None` si no se puede
+/// concluir: menos de 2 valores en algún lado (sin dispersión no hay ruido con el que comparar),
+/// algún valor no finito o negativo.
 pub fn compare(a: &[f64], b: &[f64]) -> Option<Comparison> {
-    let (a, b) = (sample(a)?, sample(b)?);
-    if a.mean <= 0.0 {
+    compare_with(a, b, true)
+}
+
+/// Como [`compare`], para métricas en las que menos es mejor (tirones, ms de CPU o GPU ocupada).
+pub fn compare_lower(a: &[f64], b: &[f64]) -> Option<Comparison> {
+    compare_with(a, b, false)
+}
+
+fn compare_with(a: &[f64], b: &[f64], higher_is_better: bool) -> Option<Comparison> {
+    if a.iter().chain(b).any(|v| *v < 0.0) {
         return None;
     }
+    let (a, b) = (sample(a)?, sample(b)?);
     let delta = b.mean - a.mean;
     let verdict = if delta.abs() <= a.sd.max(b.sd) {
         Verdict::DentroDelRuido
-    } else if delta > 0.0 {
+    } else if (delta > 0.0) == higher_is_better {
         Verdict::Mejora
     } else {
         Verdict::Empeora
@@ -69,7 +79,7 @@ pub fn compare(a: &[f64], b: &[f64]) -> Option<Comparison> {
         a,
         b,
         delta,
-        delta_pct: delta / a.mean * 100.0,
+        delta_pct: (a.mean > 0.0).then(|| delta / a.mean * 100.0),
         verdict,
     })
 }
@@ -97,7 +107,7 @@ mod tests {
         let up = compare(&[100.0, 101.0, 99.0], &[110.0, 111.0, 109.0]).unwrap();
         assert_eq!(up.verdict, Verdict::Mejora);
         assert!(close(up.delta, 10.0));
-        assert!(close(up.delta_pct, 10.0));
+        assert!(close(up.delta_pct.unwrap(), 10.0));
         let down = compare(&[110.0, 111.0, 109.0], &[100.0, 101.0, 99.0]).unwrap();
         assert_eq!(down.verdict, Verdict::Empeora);
         assert!(down.delta < 0.0);
@@ -119,6 +129,17 @@ mod tests {
         assert_eq!(compare(&[100.0], &[110.0, 111.0]), None);
         assert_eq!(compare(&[100.0, 101.0], &[]), None);
         assert_eq!(compare(&[100.0, f64::NAN], &[110.0, 111.0]), None);
-        assert_eq!(compare(&[0.0, 0.0], &[110.0, 111.0]), None);
+        assert_eq!(compare(&[-1.0, 0.0], &[110.0, 111.0]), None);
+    }
+
+    #[test]
+    fn fewer_stutters_is_better_and_zero_has_no_percentage() {
+        let fewer = compare_lower(&[10.0, 12.0, 11.0], &[3.0, 4.0, 2.0]).unwrap();
+        assert_eq!(fewer.verdict, Verdict::Mejora);
+        let more = compare_lower(&[3.0, 4.0, 2.0], &[10.0, 12.0, 11.0]).unwrap();
+        assert_eq!(more.verdict, Verdict::Empeora);
+        let none_in_a = compare_lower(&[0.0, 0.0], &[5.0, 7.0]).unwrap();
+        assert_eq!(none_in_a.delta_pct, None);
+        assert_eq!(none_in_a.verdict, Verdict::Empeora);
     }
 }
