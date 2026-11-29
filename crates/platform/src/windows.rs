@@ -25,6 +25,7 @@ mod helper;
 mod integrity;
 mod inventory;
 mod nvapi;
+mod pdh;
 mod power;
 mod presentmon;
 mod registry;
@@ -38,6 +39,7 @@ pub use hardware::{HardwareWatch, watch_hardware};
 pub use helper::{Helper, serve_helper};
 pub(crate) use integrity::integrity_level;
 pub use nvapi::Nvapi;
+pub use pdh::{CpuFrequency, CpuFrequencySample};
 pub use system_path::{add_to_system_path, remove_from_system_path};
 
 use registry::Hive;
