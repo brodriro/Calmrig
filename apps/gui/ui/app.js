@@ -370,6 +370,11 @@
   async function measure(btn) {
     const g = D.games[S.game];
     if (!g || !g.running) { toast(t('perf-need-game')); return; }
+    /* Con cambios ya aplicados (p. ej. el perfil al abrir el juego) el «antes» no sería sin
+       optimizar: se avisa y se ofrece restaurar primero. */
+    const warn = $('.perfSess');
+    if (S.hist.length || D.pendingSession) { warn.hidden = false; return; }
+    warn.hidden = true;
     const s = +(first('perf-capture-window')?.value || 60);
     const step = async key => { setText('.perfSum', t(key, { s })); return api.measureFps(g.appid, s); };
     btn.disabled = true; S.perfBusy = true; S.perf = {};
@@ -560,6 +565,8 @@
     if (!r.sessionOpen) { S.hist = []; D.pendingSession = null; DS('restore-after-crash').forEach(x => { x.hidden = true; }); }
     S.released = [];
     sess(); syncLimited();
+    /* perf-measure: el «antes» solo vale si no queda nada aplicado. */
+    return !r.sessionOpen;
   }
 
   /* El backend vuelve a planificar con el equipo de ahora y aplica solo lo marcado. */
@@ -1019,6 +1026,11 @@
     if (id === 'launch-options-copy') copyLaunchOptions();
     if (id === 'export-diagnostics') exportDiagnostics(el);
     if (id === 'perf-measure') measure(el);
+    if (id === 'perf-restore-measure') {
+      $('.perfSess').hidden = true;
+      revert().then(ok => { if (ok) measure(first('perf-measure')); });
+    }
+    if (id === 'perf-cancel') $('.perfSess').hidden = true;
     if (id === 'always-on-top') { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', on); el.classList.toggle('on', on); api.win('always-on-top', on); }
   });
 
