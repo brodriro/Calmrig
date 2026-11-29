@@ -16,9 +16,13 @@ use super::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
-use framerush_core::{Comparison, FrameStats, JournalStore, Level, Report, Verdict, compare};
+use framerush_core::{
+    Comparison, FrameStats, JournalStore, Level, Report, STUTTER_FACTOR, Verdict, compare,
+    compare_lower,
+};
 use framerush_platform::{
-    GlobalHotkey, PlatformError, ProcessControl, ProcessInfo, Target, beep, scan_processes,
+    FrameSample, GlobalHotkey, PlatformError, ProcessControl, ProcessInfo, Target, beep,
+    scan_processes,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -153,11 +157,11 @@ impl Bench {
     }
 
     /// Captura con PresentMon; si la sesión ETW da acceso denegado, se eleva y se repite.
-    fn capture(&mut self, game: &Target, seconds: u32) -> Result<Vec<f64>> {
-        match self.platform.capture_frametimes(game, seconds) {
+    fn capture(&mut self, game: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
+        match self.platform.capture_frames(game, seconds) {
             Err(PlatformError::AccessDenied(_)) if !self.elevated => {
                 self.elevate()?;
-                self.platform.capture_frametimes(game, seconds)
+                self.platform.capture_frames(game, seconds)
             }
             other => other,
         }
@@ -165,7 +169,7 @@ impl Bench {
     }
 
     /// Captura y dice si `game` estuvo en primer plano en todas las muestras.
-    fn capture_focused(&mut self, game: &Target, seconds: u32) -> Result<(Vec<f64>, bool)> {
+    fn capture_focused(&mut self, game: &Target, seconds: u32) -> Result<(Vec<FrameSample>, bool)> {
         let stop = Arc::new(AtomicBool::new(false));
         let watching = Arc::clone(&stop);
         let pid = game.pid;
@@ -299,10 +303,7 @@ fn rounds(
                 }
             }
             let stats = measure(session, args, game)?;
-            println!(
-                "{side:?} ronda {round}: FPS medio {:.1} · 1 % low {:.1}",
-                stats.avg_fps, stats.low1_fps
-            );
+            println!("{side:?} ronda {round}: {}", capture_line(&stats));
             tracing::info!(game = %game.name, round, side = ?side, ?stats, "captura de bench");
             match side {
                 Side::A => captures.a.push(stats),
@@ -333,7 +334,7 @@ fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<
             tracing::warn!(game = %game.name, attempt, "captura de bench descartada: sin foco");
             continue;
         }
-        return framerush_core::frame_stats(&frames).with_context(|| {
+        return framerush_core::sample_stats(&frames).with_context(|| {
             format!(
                 "PresentMon no registró ningún fotograma de {} en {} s",
                 game.name, args.seconds
@@ -353,43 +354,83 @@ fn side_name(side: Side, level: Level) -> String {
     }
 }
 
-/// Tabla final: FPS medio y 1 % low de cada lado, Δ y veredicto.
+/// Una captura en una línea: FPS, lows, tirones y, si PresentMon los dio, ms de CPU y GPU ocupada.
+fn capture_line(s: &FrameStats) -> String {
+    let busy = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |v| format!("{v:.1} ms"));
+    format!(
+        "FPS medio {:.1} · 1 % low {:.1} · 0,1 % low {:.1} · tirones {} · CPU ocupada {} · GPU          ocupada {}",
+        s.avg_fps,
+        s.low1_fps,
+        s.low01_fps,
+        s.stutters,
+        busy(s.avg_cpu_busy_ms),
+        busy(s.avg_gpu_busy_ms)
+    )
+}
+
+/// Los valores de una métrica en todas las capturas de un lado; `None` si falta en alguna.
+fn metric(v: &[FrameStats], f: impl Fn(&FrameStats) -> Option<f64>) -> Option<Vec<f64>> {
+    v.iter().map(f).collect()
+}
+
+/// Tabla final: cada métrica con media ± sd de cada lado, Δ y veredicto.
 fn print_summary(captures: &Captures, level: Level) {
-    let avg = |v: &[FrameStats]| v.iter().map(|s| s.avg_fps).collect::<Vec<_>>();
-    let low = |v: &[FrameStats]| v.iter().map(|s| s.low1_fps).collect::<Vec<_>>();
-    let fps = compare(&avg(&captures.a), &avg(&captures.b));
-    let low1 = compare(&low(&captures.a), &low(&captures.b));
-    tracing::info!(
-        a = captures.a.len(),
-        b = captures.b.len(),
-        ?fps,
-        ?low1,
-        "resultado de bench"
-    );
+    type Pick = fn(&FrameStats) -> Option<f64>;
+    // (etiqueta, más es mejor, valor)
+    let rows: [(&str, bool, Pick); 6] = [
+        ("FPS medio", true, |s| Some(s.avg_fps)),
+        ("1 % low", true, |s| Some(s.low1_fps)),
+        ("0,1 % low", true, |s| Some(s.low01_fps)),
+        ("Tirones", false, |s| Some(s.stutters as f64)),
+        ("CPU ocupada ms", false, |s| s.avg_cpu_busy_ms),
+        ("GPU ocupada ms", false, |s| s.avg_gpu_busy_ms),
+    ];
     println!(
-        "\nResultado ({} capturas A, {} B; B = nivel {level})",
+        "
+Resultado ({} capturas A, {} B; B = nivel {level})",
         captures.a.len(),
         captures.b.len()
     );
     println!(
-        "{:<10} {:>16} {:>16} {:>8} {:>8}  Veredicto",
+        "{:<LABEL$} {:>16} {:>16} {:>8} {:>8}  Veredicto",
         "", "A", "B", "Δ", "Δ %"
     );
-    println!("{}", summary_row("FPS medio", fps));
-    println!("{}", summary_row("1 % low", low1));
+    for (label, higher_is_better, pick) in rows {
+        let cmp = if higher_is_better {
+            compare
+        } else {
+            compare_lower
+        };
+        let result = metric(&captures.a, pick)
+            .zip(metric(&captures.b, pick))
+            .and_then(|(a, b)| cmp(&a, &b));
+        tracing::info!(metric = label, ?result, "resultado de bench");
+        println!("{}", summary_row(label, result));
+    }
+    println!(
+        "Tirón: un fotograma que tarda más de {STUTTER_FACTOR} veces la mediana de su captura.          En tirones y ms ocupados, menos es mejor."
+    );
 }
+
+/// Ancho de la columna de etiquetas.
+const LABEL: usize = 14;
 
 fn summary_row(label: &str, c: Option<Comparison>) -> String {
     let Some(c) = c else {
-        return format!("{label:<10} no concluye: hacen falta al menos 2 capturas por lado");
+        return format!(
+            "{label:<LABEL$} no concluye: hacen falta al menos 2 capturas por lado con este dato"
+        );
     };
     let side = |s: framerush_core::SideStats| format!("{:.1} ± {:.1}", s.mean, s.sd);
+    let pct = c
+        .delta_pct
+        .map_or_else(|| "—".to_owned(), |p| format!("{p:+.1}%"));
     format!(
-        "{label:<10} {:>16} {:>16} {:>+8.1} {:>+7.1}%  {}",
+        "{label:<LABEL$} {:>16} {:>16} {:>+8.1} {:>8}  {}",
         side(c.a),
         side(c.b),
         c.delta,
-        c.delta_pct,
+        pct,
         verdict_name(c.verdict)
     )
 }
@@ -426,5 +467,7 @@ mod tests {
         assert!(row.ends_with("mejora"), "{row}");
         let none = summary_row("1 % low", compare(&[100.0], &[110.0]));
         assert!(none.contains("no concluye"), "{none}");
+        let zero = summary_row("Tirones", compare_lower(&[0.0, 0.0], &[4.0, 6.0]));
+        assert!(zero.contains("—") && zero.ends_with("empeora"), "{zero}");
     }
 }
