@@ -9,6 +9,9 @@
 //!
 //! Con `--hotkey` cada captura empieza cuando el usuario pulsa esa tecla al arrancar un recorrido
 //! (un mapa de benchmark): así A y B miden siempre el mismo tramo, sin salir del juego.
+//!
+//! Ctrl+C corta la prueba en cualquier espera (calentamiento, tecla o captura): se restaura el
+//! equipo y se muestra el resumen de lo capturado hasta entonces.
 
 use super::{
     ApplyArgs, Native, Op, apply_with, find_game, helper_exe, needs_helper, print_report, run_on,
@@ -21,13 +24,13 @@ use framerush_core::{
     compare_lower, game_running,
 };
 use framerush_platform::{
-    FrameSample, GlobalHotkey, PlatformError, ProcessControl, ProcessInfo, Target, beep,
+    FrameSample, GlobalHotkey, Helper, PlatformError, ProcessControl, ProcessInfo, Target, beep,
     scan_processes,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Cada cuánto se mira la ventana en primer plano durante una captura.
 const FOCUS_EVERY: Duration = Duration::from_millis(500);
@@ -98,8 +101,8 @@ impl Trigger {
         })
     }
 
-    /// Pitido doble y espera a la tecla.
-    fn wait(&self) -> Result<()> {
+    /// Pitido doble y espera a la tecla; Ctrl+C (`stop`) corta la espera.
+    fn wait(&self, stop: &Stop) -> Result<()> {
         while self.pressed.try_recv().is_ok() {}
         for _ in 0..2 {
             let _ = beep(BEEP_READY.0, BEEP_READY.1);
@@ -109,15 +112,77 @@ impl Trigger {
             self.key
         );
         self.armed.store(true, Ordering::SeqCst);
-        let got = self.pressed.recv_timeout(HOTKEY_WAIT);
+        let got = self.wait_pressed(stop);
         self.armed.store(false, Ordering::SeqCst);
-        got.map_err(|_| {
-            anyhow!(
-                "nadie pulsó F{} en {} min: se corta la prueba",
-                self.key,
-                HOTKEY_WAIT.as_secs() / 60
-            )
-        })
+        got
+    }
+
+    fn wait_pressed(&self, stop: &Stop) -> Result<()> {
+        let deadline = Instant::now() + HOTKEY_WAIT;
+        while Instant::now() < deadline {
+            stop.check()?;
+            match self.pressed.recv_timeout(TICK) {
+                Ok(()) => return Ok(()),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        bail!(
+            "nadie pulsó F{} en {} min: se corta la prueba",
+            self.key,
+            HOTKEY_WAIT.as_secs() / 60
+        )
+    }
+}
+
+/// Cada cuánto miran las esperas largas (calentamiento, tecla, captura) si se pulsó Ctrl+C.
+const TICK: Duration = Duration::from_millis(100);
+
+/// Se pulsó Ctrl+C: la prueba se corta y se restaura el equipo.
+#[derive(Debug)]
+struct Interrupted;
+
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("prueba cortada con Ctrl+C")
+    }
+}
+
+impl std::error::Error for Interrupted {}
+
+/// Ctrl+C pulsado (lo marca el manejador de `ctrlc`).
+#[derive(Debug, Clone, Default)]
+struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    /// Instala el manejador de Ctrl+C del proceso (`SetConsoleCtrlHandler` vía `ctrlc`): desde
+    /// ahí Ctrl+C ya no mata el proceso, solo marca la parada.
+    fn on_ctrl_c() -> Result<Self> {
+        let stop = Self::default();
+        let flag = Arc::clone(&stop.0);
+        ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst))
+            .context("no se pudo instalar el manejador de Ctrl+C")?;
+        Ok(stop)
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.0.load(Ordering::SeqCst) {
+            return Err(Interrupted.into());
+        }
+        Ok(())
+    }
+
+    /// Duerme `d` mirando Ctrl+C cada [`TICK`].
+    fn sleep(&self, d: Duration) -> Result<()> {
+        let deadline = Instant::now() + d;
+        loop {
+            self.check()?;
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(());
+            }
+            std::thread::sleep(left.min(TICK));
+        }
     }
 }
 
@@ -133,24 +198,25 @@ enum Side {
 /// Plataforma de toda la prueba; pasa a llevar el helper la primera vez que algo lo pide.
 struct Bench {
     platform: Native,
-    elevated: bool,
+    /// El helper elevado, si ya se abrió (sus copias comparten la conexión).
+    helper: Option<Helper>,
     trigger: Option<Trigger>,
+    stop: Stop,
 }
 
 impl Bench {
     fn elevate(&mut self) -> Result<()> {
-        if !self.elevated {
+        if self.helper.is_none() {
             println!("Hace falta admin: se abre el helper elevado (UAC) para toda la prueba.");
-            let helper = framerush_platform::Helper::launch(&helper_exe()?)
-                .context("no se pudo abrir el helper")?;
-            self.platform = Native::with_helper(helper);
-            self.elevated = true;
+            let helper = Helper::launch(&helper_exe()?).context("no se pudo abrir el helper")?;
+            self.platform = Native::with_helper(helper.clone());
+            self.helper = Some(helper);
         }
         Ok(())
     }
 
     fn run(&mut self, op: Op<'_>) -> Result<Report> {
-        if !self.elevated && needs_helper(&op)? {
+        if self.helper.is_none() && needs_helper(&op)? {
             self.elevate()?;
         }
         run_on(&self.platform, op)
@@ -158,14 +224,41 @@ impl Bench {
 
     /// Captura con PresentMon; si la sesión ETW da acceso denegado, se eleva y se repite.
     fn capture(&mut self, game: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
-        match self.platform.capture_frames(game, seconds) {
-            Err(PlatformError::AccessDenied(_)) if !self.elevated => {
+        match self.capture_once(game, seconds)? {
+            Err(PlatformError::AccessDenied(_)) if self.helper.is_none() => {
                 self.elevate()?;
-                self.platform.capture_frames(game, seconds)
+                self.capture_once(game, seconds)?
             }
             other => other,
         }
         .context("la medición falló")
+    }
+
+    /// Una captura en un hilo aparte para que Ctrl+C no tenga que esperar a que acabe. Si se
+    /// corta, la captura sigue sola hasta su fin (PresentMon para con `--timed`) y se descarta.
+    fn capture_once(
+        &self,
+        game: &Target,
+        seconds: u32,
+    ) -> Result<std::result::Result<Vec<FrameSample>, PlatformError>> {
+        let platform = match &self.helper {
+            Some(helper) => Native::with_helper(helper.clone()),
+            None => Native::new(),
+        };
+        let target = game.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(platform.capture_frames(&target, seconds));
+        });
+        loop {
+            match rx.recv_timeout(TICK) {
+                Ok(frames) => return Ok(frames),
+                Err(mpsc::RecvTimeoutError::Timeout) => self.stop.check()?,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    bail!("la medición se cortó sin resultado")
+                }
+            }
+        }
     }
 
     /// Captura y dice si `game` estuvo en primer plano en todas las muestras.
@@ -242,9 +335,10 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
         return Ok(());
     }
     println!(
-        "Deja el juego en primer plano durante toda la prueba. Si se corta, `framerush revert` \
-         deja el equipo como estaba."
+        "Deja el juego en primer plano durante toda la prueba. Ctrl+C la corta y restaura el \
+         equipo; si algo falla, `framerush revert` lo deja como estaba."
     );
+    let stop = Stop::on_ctrl_c()?;
     let trigger = args.hotkey.map(Trigger::new).transpose()?;
     if let Some(key) = args.hotkey {
         println!(
@@ -255,18 +349,20 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
 
     let mut session = Bench {
         platform: Native::new(),
-        elevated: false,
+        helper: None,
         trigger,
+        stop,
     };
+    let mut captures = Captures::default();
     // Una captura corta antes de empezar: si PresentMon pide admin, el UAC sale ahora y no a
     // mitad de la prueba.
-    session.capture(&game.target, 1)?;
-
-    let mut captures = Captures::default();
-    let result = rounds(&mut session, args, &game, &mut captures).map_err(|e| {
+    let result = session
+        .capture(&game.target, 1)
+        .and_then(|_| rounds(&mut session, args, &game, &mut captures))
+        .map_err(|e| {
         // Si el juego ya no es el de al empezar, el fallo (p. ej. «el PID ya pertenece a otro
-        // proceso») es consecuencia de eso: se dice la causa.
-        if game_gone(&game.target) {
+        // proceso») es consecuencia de eso: se dice la causa. Ctrl+C se queda como está.
+        if !e.is::<Interrupted>() && game_gone(&game.target) {
             tracing::warn!(game = %game.name, error = %format!("{e:#}"), "bench: el juego se cerró");
             GameClosed.into()
         } else {
@@ -305,6 +401,9 @@ fn outcome(result: Result<()>, restored: Result<()>) -> Result<()> {
             "{e}: el equipo se restauró y el resumen solo tiene lo capturado hasta entonces. \
              Repite `framerush bench` sin cerrar el juego"
         )),
+        (Err(e), Ok(())) if e.is::<Interrupted>() => Err(anyhow!(
+            "{e}: el equipo se restauró y el resumen es parcial (solo lo capturado hasta entonces)"
+        )),
         (Err(e), Ok(())) => Err(e),
         (Ok(()), Err(r)) => Err(r.context("no se pudo restaurar: usa `framerush revert`")),
         (Err(e), Err(r)) => Err(e.context(format!(
@@ -322,6 +421,7 @@ fn rounds(
 ) -> Result<()> {
     for round in 1..=args.rounds {
         for side in [Side::A, Side::B] {
+            session.stop.check()?;
             println!(
                 "\nRonda {round}/{} · {}",
                 args.rounds,
@@ -356,14 +456,15 @@ fn rounds(
 fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<FrameStats> {
     for attempt in 1..=MAX_ATTEMPTS {
         println!("Esperando {} s antes de medir…", args.warmup);
-        std::thread::sleep(Duration::from_secs(args.warmup));
+        session.stop.sleep(Duration::from_secs(args.warmup))?;
         if let Some(trigger) = &session.trigger {
-            trigger.wait()?;
+            trigger.wait(&session.stop)?;
         }
         println!("Midiendo {} s…", args.seconds);
         let captured = session.capture_focused(&game.target, args.seconds);
         // Lo capturado con el juego cerrando no vale aunque PresentMon no fallara.
-        if game_gone(&game.target) {
+        let interrupted = matches!(&captured, Err(e) if e.is::<Interrupted>());
+        if !interrupted && game_gone(&game.target) {
             return Err(GameClosed.into());
         }
         let (frames, focused) = captured?;
@@ -530,5 +631,25 @@ mod tests {
         assert!(!failed.contains("se restauró"), "{failed}");
         assert!(failed.contains("framerush revert"), "{failed}");
         assert!(outcome(Ok(()), Ok(())).is_ok());
+    }
+
+    #[test]
+    fn ctrl_c_cuts_waits_and_says_the_summary_is_partial() {
+        let stop = Stop::default();
+        assert!(stop.check().is_ok());
+        assert!(stop.sleep(Duration::from_millis(1)).is_ok());
+        stop.0.store(true, Ordering::SeqCst);
+        let started = Instant::now();
+        let err = stop.sleep(Duration::from_secs(60)).unwrap_err();
+        assert!(err.is::<Interrupted>());
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let msg = outcome(Err(Interrupted.into()), Ok(()))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            msg.contains("Ctrl+C") && msg.contains("se restauró"),
+            "{msg}"
+        );
+        assert!(msg.contains("parcial"), "{msg}");
     }
 }
