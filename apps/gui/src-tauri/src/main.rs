@@ -393,6 +393,12 @@ async fn status(lang: Lang) -> Result<snapshot::StatusView, String> {
     blocking(lang, move || snapshot::status(lang)).await
 }
 
+/// Planes de energía leídos ahora (el plan activo cambia al aplicar o deshacer).
+#[tauri::command]
+async fn power(lang: Lang) -> Result<Option<snapshot::Power>, String> {
+    blocking(lang, move || snapshot::power(lang)).await
+}
+
 /// Helper elevado abierto, si lo hay (se comparte: un solo UAC).
 fn helper(sensors: &Sensors, lang: Lang) -> Result<Option<Elevated>, String> {
     Ok(sensors
@@ -751,6 +757,7 @@ fn main() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             status,
+            power,
             elevate,
             apply,
             undo,

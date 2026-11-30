@@ -224,6 +224,24 @@
     setText('.pwrNote', t('power-note', { backend: POWER_BACKEND[D.os], what }));
   }
 
+  /*
+   * Aplicar, deshacer o cerrar el juego cambian el plan activo: se vuelve a leer y se conserva el
+   * plan elegido si sigue existiendo.
+   */
+  async function refreshPower() {
+    if (!api.inTauri) return;
+    try {
+      const fresh = await api.power();
+      const old = D.device.power, name = old && S.plan != null ? old.plans[S.plan] : null;
+      D.device.power = fresh;
+      const i = fresh && name != null ? fresh.plans.indexOf(name) : -1;
+      S.plan = !fresh ? null : i >= 0 ? i : fresh.forLevel[S.level - 1];
+      renderPower();
+    } catch (err) {
+      console.warn('releer el plan de energía:', err);
+    }
+  }
+
   /* ---------- Capacidades del SO y juego seleccionado ---------- */
   function caps() {
     const k = D.caps, g = game(), ac = !!antiCheat();
@@ -705,14 +723,14 @@
     if (!r) return;
     if (!r.failed) S.released.push(id);
     if (!r.sessionOpen) { S.hist = []; D.pendingSession = null; }
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
   }
 
   async function limitRow(id) {
     const r = await run(t('verb-limit'), () => api.limitRow(id, S.level, keepAliveList()));
     if (!r) return;
     if (r.done) S.hist.push(r.done);
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
   }
 
   async function undo() {
@@ -720,7 +738,7 @@
     if (!r) return;
     S.hist.pop();
     if (!r.sessionOpen) { S.hist = []; D.pendingSession = null; }
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
   }
 
   async function revert() {
@@ -729,7 +747,7 @@
     S.watching = false;
     if (!r.sessionOpen) { S.hist = []; D.pendingSession = null; DS('restore-after-crash').forEach(x => { x.hidden = true; }); }
     S.released = [];
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
     /* perf-measure: el «antes» solo vale si no queda nada aplicado. */
     return !r.sessionOpen;
   }
@@ -759,7 +777,7 @@
     if (r) S.turbo = turbo && !!r.watching;
     if (S.turbo) armTurbo(null, false); /* ya vigila el juego: no hace falta el reintento */
     if (r && r.done) S.hist.push(r.done);
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
     /* perf-measure: el «después» solo tiene sentido si algo se aplicó. */
     return !!(r && r.done);
   }
@@ -816,7 +834,7 @@
       report(resumedOnly ? t('exit-turbo') : t('exit-undone'), e.outcomes);
       if (!e.outcomes.sessionOpen) { S.hist = []; D.pendingSession = null; }
     }
-    S.released = []; sess(); syncLimited();
+    S.released = []; sess(); syncLimited(); refreshPower();
   }
 
   /* P4: Turbo pendiente en launch.rs; un fallo solo se registra (el juego se lanza igual). */

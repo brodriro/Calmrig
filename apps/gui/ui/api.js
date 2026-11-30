@@ -160,6 +160,9 @@
      */
     status() { return T.core.invoke('status', { lang: lang() }); },
 
+    /* Planes de energía leídos ahora: { plans, current, forLevel } o null. */
+    power() { return inTauri ? T.core.invoke('power', { lang: lang() }) : Promise.resolve(null); },
+
     /*
      * Diagnóstico (It4.5): guarda en Descargas un JSON con versión, equipo, Estado, journal y
      * logs locales (la carpeta del usuario sale como %USERPROFILE% o $HOME). Devuelve la ruta.

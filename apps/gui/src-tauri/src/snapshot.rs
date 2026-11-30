@@ -182,7 +182,7 @@ struct BatteryView {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Power {
+pub struct Power {
     /// Nombre de cada plan; los repetidos llevan el principio de su id ([`plan_labels`]).
     plans: Vec<String>,
     /// Índice del plan activo en `plans`.
@@ -428,8 +428,9 @@ fn plan_labels(plans: &[framerush_platform::PowerPlan]) -> Vec<String> {
         .collect()
 }
 
-fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
-    let power = (!d.power_plans.is_empty()).then(|| {
+/// Planes de energía del equipo; `None` si no se pudieron leer.
+fn power_view(d: &DeviceProfile) -> Option<Power> {
+    (!d.power_plans.is_empty()).then(|| {
         let index = |id: &str| d.power_plans.iter().position(|p| p.id == id);
         let current = d.active_power_plan.as_deref().and_then(index);
         let for_level = Level::ALL.map(|l| {
@@ -442,7 +443,20 @@ fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
             current,
             for_level,
         }
-    });
+    })
+}
+
+/// Planes de energía leídos ahora: tras aplicar o deshacer, el plan activo cambia.
+pub fn power(lang: Lang) -> Result<Option<Power>> {
+    let os = Os::current().context(lang.pick(
+        "sistema operativo no admitido",
+        "unsupported operating system",
+    ))?;
+    Ok(power_view(&native_device(os)))
+}
+
+fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
+    let power = power_view(d);
     Device {
         cpu: d.cpu.as_ref().map(|c| CpuView {
             model: c.model.clone(),
