@@ -18,7 +18,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
 use framerush_core::{
     Comparison, FrameStats, JournalStore, Level, Report, STUTTER_FACTOR, Verdict, compare,
-    compare_lower,
+    compare_lower, game_running,
 };
 use framerush_platform::{
     FrameSample, GlobalHotkey, PlatformError, ProcessControl, ProcessInfo, Target, beep,
@@ -263,12 +263,48 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
     session.capture(&game.target, 1)?;
 
     let mut captures = Captures::default();
-    let result = rounds(&mut session, args, &game, &mut captures);
+    let result = rounds(&mut session, args, &game, &mut captures).map_err(|e| {
+        // Si el juego ya no es el de al empezar, el fallo (p. ej. «el PID ya pertenece a otro
+        // proceso») es consecuencia de eso: se dice la causa.
+        if game_gone(&game.target) {
+            tracing::warn!(game = %game.name, error = %format!("{e:#}"), "bench: el juego se cerró");
+            GameClosed.into()
+        } else {
+            e
+        }
+    });
     println!("\nRestaurando el equipo…");
     let restored = session.run(Op::Revert).map(|r| print_report(&r));
     print_summary(&captures, args.apply.level);
+    outcome(result, restored)
+}
+
+/// El juego ya no es el proceso del principio de la prueba: se cerró o se reinició.
+#[derive(Debug)]
+struct GameClosed;
+
+impl std::fmt::Display for GameClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("el juego se cerró o se reinició durante la prueba")
+    }
+}
+
+impl std::error::Error for GameClosed {}
+
+/// `true` si `game` (PID e inicio) ya no está entre los procesos. Un escaneo fallido no cuenta
+/// como juego cerrado.
+fn game_gone(game: &Target) -> bool {
+    scan_processes().is_ok_and(|p| !game_running(std::slice::from_ref(game), &p))
+}
+
+/// Resultado de la prueba según cómo acabaron las rondas y la restauración final.
+fn outcome(result: Result<()>, restored: Result<()>) -> Result<()> {
     match (result, restored) {
         (Ok(()), Ok(())) => Ok(()),
+        (Err(e), Ok(())) if e.is::<GameClosed>() => Err(anyhow!(
+            "{e}: el equipo se restauró y el resumen solo tiene lo capturado hasta entonces. \
+             Repite `framerush bench` sin cerrar el juego"
+        )),
         (Err(e), Ok(())) => Err(e),
         (Ok(()), Err(r)) => Err(r.context("no se pudo restaurar: usa `framerush revert`")),
         (Err(e), Err(r)) => Err(e.context(format!(
@@ -325,7 +361,12 @@ fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<
             trigger.wait()?;
         }
         println!("Midiendo {} s…", args.seconds);
-        let (frames, focused) = session.capture_focused(&game.target, args.seconds)?;
+        let captured = session.capture_focused(&game.target, args.seconds);
+        // Lo capturado con el juego cerrando no vale aunque PresentMon no fallara.
+        if game_gone(&game.target) {
+            return Err(GameClosed.into());
+        }
+        let (frames, focused) = captured?;
         if session.trigger.is_some() {
             let _ = beep(BEEP_DONE.0, BEEP_DONE.1);
         }
@@ -473,5 +514,21 @@ mod tests {
         assert!(none.contains("no concluye"), "{none}");
         let zero = summary_row("Tirones", compare_lower(&[0.0, 0.0], &[4.0, 6.0]));
         assert!(zero.contains("—") && zero.ends_with("empeora"), "{zero}");
+    }
+
+    #[test]
+    fn a_closed_game_says_so_and_that_the_pc_was_restored() {
+        let msg = outcome(Err(GameClosed.into()), Ok(()))
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("el juego se cerró o se reinició"), "{msg}");
+        assert!(msg.contains("el equipo se restauró"), "{msg}");
+        assert!(msg.contains("sin cerrar el juego"), "{msg}");
+        // Si la restauración falla, no se dice que se restauró.
+        let failed = outcome(Err(GameClosed.into()), Err(anyhow!("x")));
+        let failed = format!("{:#}", failed.unwrap_err());
+        assert!(!failed.contains("se restauró"), "{failed}");
+        assert!(failed.contains("framerush revert"), "{failed}");
+        assert!(outcome(Ok(()), Ok(())).is_ok());
     }
 }
