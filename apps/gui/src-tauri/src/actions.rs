@@ -450,6 +450,7 @@ pub fn apply(
         power_plan,
         custom_power_plan,
         cstates_off,
+        cpu_boost_off: false,
         refresh_rates,
         game_files,
         defender_exclusions,

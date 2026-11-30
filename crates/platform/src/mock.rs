@@ -5,10 +5,10 @@
 //! Los valores de los tests los pone cada test; aquí no hay datos de ningún equipo.
 
 use crate::{
-    Battery, Capabilities, CapabilitySet, Cpu, DefenderExclusion, Display, DisplayControl,
-    GameFiles, GameTuning, Gpu, Inventory, MemoryControl, PlatformError, PowerControl, PowerPlan,
-    Priority, ProcessControl, ProcessInfo, Result, SavedData, SavedValue, SecurityTweaks,
-    ServiceControl, ServiceState, StartTime, SystemTweaks, Target, Tweak,
+    Battery, Capabilities, CapabilitySet, Cpu, CustomPlanOptions, DefenderExclusion, Display,
+    DisplayControl, GameFiles, GameTuning, Gpu, Inventory, MemoryControl, PlatformError,
+    PowerControl, PowerPlan, Priority, ProcessControl, ProcessInfo, Result, SavedData, SavedValue,
+    SecurityTweaks, ServiceControl, ServiceState, StartTime, SystemTweaks, Target, Tweak,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,8 @@ struct State {
     created_plans: u32,
     /// Planes propios creados con los C-states desactivados (`cpu_idle_off`).
     idle_off_plans: Vec<String>,
+    /// Planes propios creados con el turbo de la CPU desactivado (`cpu_boost_off`).
+    boost_off_plans: Vec<String>,
     displays: Vec<Display>,
     cpu: Option<Cpu>,
     gpus: Vec<Gpu>,
@@ -149,6 +151,11 @@ impl MockPlatform {
     /// Si el plan `id` se creó con los C-states desactivados.
     pub fn cpu_idle_off(&self, id: &str) -> bool {
         self.lock().idle_off_plans.iter().any(|p| p == id)
+    }
+
+    /// Si el plan `id` se creó con el turbo de la CPU desactivado.
+    pub fn cpu_boost_off(&self, id: &str) -> bool {
+        self.lock().boost_off_plans.iter().any(|p| p == id)
     }
 
     /// Define el hardware que devuelve [`Inventory`].
@@ -403,7 +410,7 @@ impl PowerControl for MockPlatform {
         &self,
         base_id: &str,
         name: &str,
-        cpu_idle_off: bool,
+        options: CustomPlanOptions,
     ) -> Result<PowerPlan> {
         self.require(|c| c.custom_power_plan, "plan de energía propio")?;
         let mut s = self.lock();
@@ -415,8 +422,11 @@ impl PowerControl for MockPlatform {
             id: format!("custom-{}", s.created_plans),
             name: name.to_owned(),
         };
-        if cpu_idle_off {
+        if options.cpu_idle_off {
             s.idle_off_plans.push(plan.id.clone());
+        }
+        if options.cpu_boost_off {
+            s.boost_off_plans.push(plan.id.clone());
         }
         s.plans.push(plan.clone());
         Ok(plan)
@@ -952,10 +962,19 @@ mod tests {
             name: "Plan a".into(),
         };
         m.set_power_plans(vec![base], "a");
-        assert!(m.create_custom_power_plan("z", "Max", false).is_err());
-        let custom = m.create_custom_power_plan("a", "Max", true).unwrap();
+        let none = CustomPlanOptions::default();
+        assert!(m.create_custom_power_plan("z", "Max", none).is_err());
+        let options = CustomPlanOptions {
+            cpu_idle_off: true,
+            cpu_boost_off: true,
+        };
+        let custom = m.create_custom_power_plan("a", "Max", options).unwrap();
         assert_eq!(custom.name, "Max");
         assert!(m.cpu_idle_off(&custom.id));
+        assert!(m.cpu_boost_off(&custom.id));
+        let plain = m.create_custom_power_plan("a", "Max", none).unwrap();
+        assert!(!m.cpu_idle_off(&plain.id) && !m.cpu_boost_off(&plain.id));
+        m.delete_power_plan(&plain.id).unwrap();
         m.set_active_power_plan(&custom.id).unwrap();
         assert!(m.delete_power_plan(&custom.id).is_err());
         m.set_active_power_plan("a").unwrap();

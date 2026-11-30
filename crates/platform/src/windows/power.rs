@@ -1,19 +1,20 @@
 //! Planes de energía (R5) con la API de `powrprof`: `PowerEnumerate` (`ACCESS_SCHEME`),
 //! `PowerReadFriendlyName`, `PowerGetActiveScheme` y `PowerSetActiveScheme`. El plan propio
 //! (`custom-power-plan`) se crea con `PowerDuplicateScheme`, `PowerWriteFriendlyName` y
-//! `PowerWriteACValueIndex`, y se borra con `PowerDeleteScheme`. Nada de esto pide elevación
-//! (probado sin admin el 2026-11-22).
+//! `PowerWriteACValueIndex` (y `PowerWriteDCValueIndex` para `cpu-boost-off`), y se borra con
+//! `PowerDeleteScheme`. Nada de esto pide elevación (probado sin admin el 2026-11-22).
 //!
 //! El id de un plan es su GUID en minúsculas y sin llaves; el nombre es el que da el SO, en el
 //! idioma del usuario.
 #![allow(unsafe_code)]
 
-use crate::{PlatformError, PowerPlan, Result};
+use crate::{CustomPlanOptions, PlatformError, PowerPlan, Result};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, LocalFree, WIN32_ERROR};
 use windows_sys::Win32::System::Power::{
     ACCESS_SCHEME, PowerDeleteScheme, PowerDuplicateScheme, PowerEnumerate, PowerGetActiveScheme,
-    PowerReadFriendlyName, PowerSetActiveScheme, PowerWriteACValueIndex, PowerWriteFriendlyName,
+    PowerReadFriendlyName, PowerSetActiveScheme, PowerWriteACValueIndex, PowerWriteDCValueIndex,
+    PowerWriteFriendlyName,
 };
 use windows_sys::Win32::System::SystemServices::{
     GUID_PCIEXPRESS_ASPM_POLICY, GUID_PCIEXPRESS_SETTINGS_SUBGROUP,
@@ -217,11 +218,22 @@ const CPU_IDLE_OFF: (GUID, GUID, u32) = (
     1,
 );
 
+/// `cpu-boost-off`: "Modo de aumento del rendimiento del procesador" (`PERFBOOSTMODE`,
+/// GUID be337238-0d82-4146-a960-4f3749d470c7, subgrupo del procesador) a 0 = Disabled, en CA y
+/// en CC. Valores: Microsoft Learn, "Perf State Engine PerfBoostMode"
+/// (https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-perfboostmode).
+/// Se escribe después de [`CUSTOM_AC_VALUES`], así que sustituye a su 2 (Aggressive).
+const CPU_BOOST_OFF: (GUID, GUID, u32) = (
+    GUID_PROCESSOR_SETTINGS_SUBGROUP,
+    GUID_PROCESSOR_PERF_BOOST_MODE,
+    0,
+);
+
 /// Si falla a medias, borra el duplicado para no dejar un plan a medio configurar.
 pub(super) fn create_custom_power_plan(
     base_id: &str,
     name: &str,
-    cpu_idle_off: bool,
+    options: CustomPlanOptions,
 ) -> Result<PowerPlan> {
     let base = existing_guid(base_id)?;
     let mut raw: *mut GUID = null_mut();
@@ -234,7 +246,7 @@ pub(super) fn create_custom_power_plan(
     let guid = unsafe { *raw };
     // SAFETY: el GUID se reservó con LocalAlloc (documentado) y ya se copió.
     unsafe { LocalFree(raw.cast()) };
-    if let Err(e) = configure(&guid, name, cpu_idle_off) {
+    if let Err(e) = configure(&guid, name, options) {
         // SAFETY: `guid` es un local vivo durante la llamada.
         unsafe { PowerDeleteScheme(null_mut(), &guid) };
         return Err(e);
@@ -242,7 +254,7 @@ pub(super) fn create_custom_power_plan(
     plan(&guid)
 }
 
-fn configure(guid: &GUID, name: &str, cpu_idle_off: bool) -> Result<()> {
+fn configure(guid: &GUID, name: &str, options: CustomPlanOptions) -> Result<()> {
     let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
     // El tamaño incluye el NUL final (documentado) y va en bytes, como en PowerReadFriendlyName.
     let bytes = (wide.len() * size_of::<u16>()) as u32;
@@ -261,12 +273,20 @@ fn configure(guid: &GUID, name: &str, cpu_idle_off: bool) -> Result<()> {
         },
         "nombrar el plan de energía",
     )?;
-    let idle = cpu_idle_off.then_some(&CPU_IDLE_OFF);
-    for (subgroup, setting, value) in CUSTOM_AC_VALUES.iter().chain(idle) {
+    let idle = options.cpu_idle_off.then_some(&CPU_IDLE_OFF);
+    let boost = options.cpu_boost_off.then_some(&CPU_BOOST_OFF);
+    for (subgroup, setting, value) in CUSTOM_AC_VALUES.iter().chain(idle).chain(boost) {
         // SAFETY: los tres GUID viven durante la llamada.
         check(
             unsafe { PowerWriteACValueIndex(null_mut(), guid, subgroup, setting, *value) },
             "escribir un valor de CA del plan de energía",
+        )?;
+    }
+    if let Some((subgroup, setting, value)) = boost {
+        // SAFETY: los tres GUID viven durante la llamada.
+        check(
+            unsafe { PowerWriteDCValueIndex(null_mut(), guid, subgroup, setting, *value) },
+            "escribir un valor de CC del plan de energía",
         )?;
     }
     Ok(())
@@ -332,23 +352,28 @@ mod tests {
     fn custom_plan_is_created_and_deleted() {
         let _lock = system_plans();
         let active = active_power_plan().unwrap();
-        let custom = create_custom_power_plan(&active.id, "FrameRush test", true).unwrap();
-        assert_eq!(custom.name, "FrameRush test");
-        let (subgroup, setting, value) = CPU_IDLE_OFF;
-        let guid = parse_guid(&custom.id).unwrap();
-        let mut read = u32::MAX;
-        // SAFETY: los GUID y `read` viven durante la llamada.
-        let code = unsafe {
-            windows_sys::Win32::System::Power::PowerReadACValueIndex(
-                null_mut(),
-                &guid,
-                &subgroup,
-                &setting,
-                &mut read,
-            )
+        let options = CustomPlanOptions {
+            cpu_idle_off: true,
+            cpu_boost_off: true,
         };
-        assert_eq!(code, ERROR_SUCCESS);
-        assert_eq!(read, value, "C-states desactivados en CA");
+        let custom = create_custom_power_plan(&active.id, "FrameRush test", options).unwrap();
+        assert_eq!(custom.name, "FrameRush test");
+        let guid = parse_guid(&custom.id).unwrap();
+        let read = |(subgroup, setting, _): (GUID, GUID, u32), ac: bool| {
+            let mut value = u32::MAX;
+            let read = if ac {
+                windows_sys::Win32::System::Power::PowerReadACValueIndex
+            } else {
+                windows_sys::Win32::System::Power::PowerReadDCValueIndex
+            };
+            // SAFETY: los GUID y `value` viven durante la llamada.
+            let code = unsafe { read(null_mut(), &guid, &subgroup, &setting, &mut value) };
+            assert_eq!(code, ERROR_SUCCESS);
+            value
+        };
+        assert_eq!(read(CPU_IDLE_OFF, true), CPU_IDLE_OFF.2, "C-states en CA");
+        assert_eq!(read(CPU_BOOST_OFF, true), CPU_BOOST_OFF.2, "turbo en CA");
+        assert_eq!(read(CPU_BOOST_OFF, false), CPU_BOOST_OFF.2, "turbo en CC");
         assert!(power_plans().unwrap().contains(&custom));
         assert!(delete_power_plan(&active.id).is_err(), "no borra el activo");
         delete_power_plan(&custom.id).unwrap();

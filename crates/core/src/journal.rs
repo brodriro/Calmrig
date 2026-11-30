@@ -81,6 +81,10 @@ pub enum Change {
         /// Se va con el plan, sin reinicio.
         #[serde(default)]
         cpu_idle_off: bool,
+        /// `cpu-boost-off`: el duplicado se creó con el turbo del procesador desactivado (CA y
+        /// CC). Se va con el plan, sin reinicio.
+        #[serde(default)]
+        cpu_boost_off: bool,
     },
     /// `refresh-rate-max`: frecuencia de un monitor durante la sesión. `previous` es la de antes
     /// de la primera vez (backup único).

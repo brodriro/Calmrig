@@ -3,9 +3,10 @@
 
 use super::{LinuxPlatform, power, services};
 use crate::{
-    Battery, Capabilities, CapabilitySet, Cpu, DefenderExclusion, Display, DisplayControl,
-    GameFiles, Gpu, Inventory, MemoryControl, PlatformError, PowerControl, PowerPlan, Result,
-    SavedValue, SecurityTweaks, ServiceControl, ServiceState, SystemTweaks, Target, Tweak,
+    Battery, Capabilities, CapabilitySet, Cpu, CustomPlanOptions, DefenderExclusion, Display,
+    DisplayControl, GameFiles, Gpu, Inventory, MemoryControl, PlatformError, PowerControl,
+    PowerPlan, Result, SavedValue, SecurityTweaks, ServiceControl, ServiceState, SystemTweaks,
+    Target, Tweak,
 };
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -37,7 +38,12 @@ impl PowerControl for LinuxPlatform {
         power::set_active_power_plan(id)
     }
 
-    fn create_custom_power_plan(&self, _: &str, _: &str, _: bool) -> Result<PowerPlan> {
+    fn create_custom_power_plan(
+        &self,
+        _: &str,
+        _: &str,
+        _: CustomPlanOptions,
+    ) -> Result<PowerPlan> {
         Err(PlatformError::Unsupported("plan de energía propio"))
     }
 

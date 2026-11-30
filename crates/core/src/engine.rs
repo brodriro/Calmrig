@@ -13,7 +13,8 @@ use crate::journal::{Change, Entry, EntryStatus, Journal, JournalError, JournalS
 use crate::protected::is_protected;
 use crate::{Action, Lang, MemoryOp, PlanItem, Scope, Subject};
 use framerush_platform::{
-    DefenderExclusion, Platform, PlatformError, PowerPlan, Priority, Target, Tweak,
+    CustomPlanOptions, DefenderExclusion, Platform, PlatformError, PowerPlan, Priority, Target,
+    Tweak,
 };
 use std::path::Path;
 
@@ -81,6 +82,9 @@ pub struct ApplyRequest<'a> {
     /// `cstates-off`: el plan propio se crea con los C-states desactivados (solo CA). Sin
     /// `custom_power_plan` no hace nada.
     pub cstates_off: bool,
+    /// `cpu-boost-off`: el plan propio se crea con el turbo de la CPU desactivado (CA y CC),
+    /// para bajar la temperatura. Sin `custom_power_plan` no hace nada.
+    pub cpu_boost_off: bool,
     /// Frecuencias que se ponen durante la sesión, una por monitor.
     pub refresh_rates: Vec<RefreshRate>,
     /// Config del juego que escribe su adaptador (persistente).
@@ -263,23 +267,24 @@ pub fn describe(change: &Change, lang: Lang) -> String {
             format!("{display} refresh rate to {applied} Hz"),
         ),
         Change::CustomPowerPlan {
-            base, cpu_idle_off, ..
+            base,
+            cpu_idle_off,
+            cpu_boost_off,
+            ..
         } => {
             let base = &base.name;
-            match (lang, *cpu_idle_off) {
-                (Lang::Es, false) => {
-                    format!("plan de energía «{CUSTOM_POWER_PLAN_NAME}» (sobre «{base}»)")
-                }
-                (Lang::Es, true) => format!(
-                    "plan de energía «{CUSTOM_POWER_PLAN_NAME}» (sobre «{base}», C-states desactivados)"
-                ),
-                (Lang::En, false) => {
-                    format!("power plan “{CUSTOM_POWER_PLAN_NAME}” (based on “{base}”)")
-                }
-                (Lang::En, true) => format!(
-                    "power plan “{CUSTOM_POWER_PLAN_NAME}” (based on “{base}”, C-states off)"
-                ),
-            }
+            let extras: String = [
+                cpu_idle_off.then(|| lang.pick("C-states desactivados", "C-states off")),
+                cpu_boost_off.then(|| lang.pick("turbo de la CPU desactivado", "CPU boost off")),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|e| format!(", {e}"))
+            .collect();
+            lang.pick(
+                format!("plan de energía «{CUSTOM_POWER_PLAN_NAME}» (sobre «{base}»{extras})"),
+                format!("power plan “{CUSTOM_POWER_PLAN_NAME}” (based on “{base}”{extras})"),
+            )
         }
     }
 }
@@ -425,7 +430,10 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
                 &mut journal,
                 batch,
                 base,
-                request.cstates_off,
+                CustomPlanOptions {
+                    cpu_idle_off: request.cstates_off,
+                    cpu_boost_off: request.cpu_boost_off,
+                },
                 &mut report,
             )?;
         } else if let Some(plan) = &request.power_plan {
@@ -855,14 +863,19 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
         journal: &mut Journal,
         batch: u64,
         base: &PowerPlan,
-        cpu_idle_off: bool,
+        options: CustomPlanOptions,
         report: &mut Report,
     ) -> Result<(), EngineError> {
+        let CustomPlanOptions {
+            cpu_idle_off,
+            cpu_boost_off,
+        } = options;
         let change = Change::CustomPowerPlan {
             previous: base.clone(),
             base: base.clone(),
             created: None,
             cpu_idle_off,
+            cpu_boost_off,
         };
         let what = describe(&change, self.lang);
         if already_applied(journal, &change) {
@@ -899,37 +912,39 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
                 base: base.clone(),
                 created: None,
                 cpu_idle_off,
+                cpu_boost_off,
             },
             status: EntryStatus::Pending,
         });
         self.store.save(journal)?;
 
-        let result = match self.platform.create_custom_power_plan(
-            &base.id,
-            CUSTOM_POWER_PLAN_NAME,
-            cpu_idle_off,
-        ) {
-            Err(e) => Err(e),
-            Ok(plan) => {
-                if let Change::CustomPowerPlan { created, .. } = &mut journal.entries[index].change
-                {
-                    *created = Some(plan.clone());
+        let result =
+            match self
+                .platform
+                .create_custom_power_plan(&base.id, CUSTOM_POWER_PLAN_NAME, options)
+            {
+                Err(e) => Err(e),
+                Ok(plan) => {
+                    if let Change::CustomPowerPlan { created, .. } =
+                        &mut journal.entries[index].change
+                    {
+                        *created = Some(plan.clone());
+                    }
+                    self.store.save(journal)?;
+                    self.platform
+                        .set_active_power_plan(&plan.id)
+                        .inspect_err(|_| {
+                            // Sin activar no sirve: se borra. Si no se puede, la entrada queda
+                            // `Pending` y `revert` lo borrará.
+                            if self.platform.delete_power_plan(&plan.id).is_ok()
+                                && let Change::CustomPowerPlan { created, .. } =
+                                    &mut journal.entries[index].change
+                            {
+                                *created = None;
+                            }
+                        })
                 }
-                self.store.save(journal)?;
-                self.platform
-                    .set_active_power_plan(&plan.id)
-                    .inspect_err(|_| {
-                        // Sin activar no sirve: se borra. Si no se puede, la entrada queda
-                        // `Pending` y `revert` lo borrará.
-                        if self.platform.delete_power_plan(&plan.id).is_ok()
-                            && let Change::CustomPowerPlan { created, .. } =
-                                &mut journal.entries[index].change
-                        {
-                            *created = None;
-                        }
-                    })
-            }
-        };
+            };
         let deleted = matches!(
             &journal.entries[index].change,
             Change::CustomPowerPlan { created: None, .. }
@@ -1434,6 +1449,7 @@ mod tests {
             power_plan: None,
             custom_power_plan: None,
             cstates_off: false,
+            cpu_boost_off: false,
             refresh_rates: vec![],
             game_files: vec![],
             defender_exclusions: vec![],
@@ -1449,6 +1465,7 @@ mod tests {
             power_plan: None,
             custom_power_plan: None,
             cstates_off: false,
+            cpu_boost_off: false,
             refresh_rates: vec![],
             game_files: vec![],
             defender_exclusions: vec![],
@@ -1955,6 +1972,73 @@ mod tests {
         assert!(store.load().unwrap().entries.is_empty());
     }
 
+    /// `cpu-boost-off` va dentro del plan propio: queda en el journal antes de crearlo y se va
+    /// con él al restaurar. Sin el plan propio no hace nada.
+    #[test]
+    fn cpu_boost_off_rides_on_the_custom_power_plan() {
+        let m = MockPlatform::new(4);
+        let plan = |id: &str| PowerPlan {
+            id: id.into(),
+            name: format!("plan {id}"),
+        };
+        m.set_power_plans(vec![plan("a"), plan("b")], "a");
+        let store = MemoryStore::default();
+        let engine = Engine::new(&m, &store);
+
+        // Sin plan propio: no se crea nada ni se anota nada.
+        let report = engine
+            .apply(&ApplyRequest {
+                cpu_boost_off: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(report.lines.is_empty(), "{report:?}");
+        assert_eq!(plans(&m), ["a", "b"]);
+
+        let report = engine
+            .apply(&ApplyRequest {
+                custom_power_plan: Some(plan("b")),
+                cpu_boost_off: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(report.lines[0].what.contains("turbo"), "{report:?}");
+        let active = m.active_power_plan().unwrap();
+        assert_eq!(active.name, CUSTOM_POWER_PLAN_NAME);
+        assert!(m.cpu_boost_off(&active.id));
+        assert!(!m.cpu_idle_off(&active.id), "cstates-off es otro ajuste");
+        let journal = store.load().unwrap();
+        assert!(matches!(
+            &journal.entries[0].change,
+            Change::CustomPowerPlan {
+                cpu_boost_off: true,
+                cpu_idle_off: false,
+                created: Some(c),
+                ..
+            } if *c == active
+        ));
+
+        engine.revert_session().unwrap();
+        assert_eq!(m.active_power_plan().unwrap().id, "a");
+        assert_eq!(plans(&m), ["a", "b"]);
+        assert!(store.load().unwrap().entries.is_empty());
+    }
+
+    /// Un journal escrito antes de `cpu-boost-off` se sigue leyendo.
+    #[test]
+    fn custom_power_plan_entry_without_cpu_boost_off_still_loads() {
+        let json = r#"{"kind":"custom_power_plan","previous":{"id":"a","name":"plan a"},"base":{"id":"a","name":"plan a"},"created":null,"cpu_idle_off":true}"#;
+        let change: Change = serde_json::from_str(json).unwrap();
+        assert!(matches!(
+            change,
+            Change::CustomPowerPlan {
+                cpu_idle_off: true,
+                cpu_boost_off: false,
+                ..
+            }
+        ));
+    }
+
     #[test]
     fn custom_power_plan_left_by_a_crash_is_deleted_on_revert() {
         let m = MockPlatform::new(4);
@@ -1964,7 +2048,7 @@ mod tests {
         };
         m.set_power_plans(vec![base.clone()], "a");
         // La app se cerró después de crear el plan y antes de anotar su id.
-        m.create_custom_power_plan("a", CUSTOM_POWER_PLAN_NAME, false)
+        m.create_custom_power_plan("a", CUSTOM_POWER_PLAN_NAME, CustomPlanOptions::default())
             .unwrap();
         let store = MemoryStore::default();
         let mut journal = Journal::default();
@@ -1976,6 +2060,7 @@ mod tests {
                 base,
                 created: None,
                 cpu_idle_off: false,
+                cpu_boost_off: false,
             },
             status: EntryStatus::Pending,
         });

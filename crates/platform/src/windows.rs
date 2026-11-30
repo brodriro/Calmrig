@@ -48,10 +48,11 @@ use registry::Hive;
 
 use crate::scan::target_of;
 use crate::{
-    Battery, Capabilities, CapabilitySet, Cpu, DefenderExclusion, Display, DisplayControl,
-    FrameSample, GameFiles, GameTuning, Gpu, Inventory, MemoryControl, PlatformError, PowerControl,
-    PowerPlan, Priority, ProcessControl, ProcessInfo, Result, SavedData, SavedValue,
-    SecurityTweaks, ServiceControl, ServiceState, SystemTweaks, Target, Tweak, scan_processes,
+    Battery, Capabilities, CapabilitySet, Cpu, CustomPlanOptions, DefenderExclusion, Display,
+    DisplayControl, FrameSample, GameFiles, GameTuning, Gpu, Inventory, MemoryControl,
+    PlatformError, PowerControl, PowerPlan, Priority, ProcessControl, ProcessInfo, Result,
+    SavedData, SavedValue, SecurityTweaks, ServiceControl, ServiceState, SystemTweaks, Target,
+    Tweak, scan_processes,
 };
 use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -714,9 +715,9 @@ impl PowerControl for WindowsPlatform {
         &self,
         base_id: &str,
         name: &str,
-        cpu_idle_off: bool,
+        options: CustomPlanOptions,
     ) -> Result<PowerPlan> {
-        power::create_custom_power_plan(base_id, name, cpu_idle_off)
+        power::create_custom_power_plan(base_id, name, options)
     }
 
     fn delete_power_plan(&self, id: &str) -> Result<()> {

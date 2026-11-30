@@ -33,6 +33,16 @@ pub struct PowerPlan {
     pub name: String,
 }
 
+/// Ajustes opt-in que van dentro del plan propio (`custom-power-plan`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CustomPlanOptions {
+    /// `cstates-off`: desactiva la inactividad del procesador (C-states), solo en CA.
+    pub cpu_idle_off: bool,
+    /// `cpu-boost-off`: desactiva el turbo del procesador en CA y en CC, para bajar la
+    /// temperatura. Sustituye al turbo agresivo del plan propio.
+    pub cpu_boost_off: bool,
+}
+
 /// Lectura y cambio del modo de energía (R5).
 pub trait PowerControl {
     /// Planes que existen en este equipo.
@@ -41,13 +51,13 @@ pub trait PowerControl {
     fn set_active_power_plan(&self, id: &str) -> Result<()>;
     /// `custom-power-plan`: duplica `base_id` como un plan nuevo llamado `name` con los valores
     /// de CA del plan propio (procesador al 100 %, core parking off, turbo agresivo, PCIe ASPM y
-    /// suspensión selectiva de USB off). Con `cpu_idle_off` (`cstates-off`) también desactiva la
-    /// inactividad del procesador (C-states). Los de CC no se tocan. No lo activa.
+    /// suspensión selectiva de USB off), más los de `options`. Los de CC no se tocan, salvo el
+    /// turbo con `cpu_boost_off`. No lo activa.
     fn create_custom_power_plan(
         &self,
         base_id: &str,
         name: &str,
-        cpu_idle_off: bool,
+        options: CustomPlanOptions,
     ) -> Result<PowerPlan>;
     /// Borra un plan que no es el activo.
     fn delete_power_plan(&self, id: &str) -> Result<()>;
