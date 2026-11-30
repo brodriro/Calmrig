@@ -63,6 +63,11 @@ pub(super) struct BenchArgs {
     /// tecla (F1 a F11) sin salir del juego. Cada captura dura `--seconds` desde la pulsación.
     #[arg(long, value_name = "F1..F11", value_parser = parse_function_key)]
     hotkey: Option<u8>,
+    /// No hacer la pasada de calentamiento: por defecto, antes de la ronda 1 se hace una captura
+    /// sin cambios que no cuenta, porque la primera pasada de un recorrido sale distinta de las
+    /// demás (más FPS y muchos más tirones en las pruebas con CS2).
+    #[arg(long)]
+    no_warmup_run: bool,
 }
 
 /// `F9` → 9. Solo F1 a F11: F12 la reserva el depurador de Windows.
@@ -427,14 +432,19 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
     let per_step = args.warmup + u64::from(args.seconds);
     println!(
         "Prueba A/B en {} (PID {}): {} rondas de A (sin cambios) y B (nivel {}), {} s de espera \
-         y {} s de captura cada una (unos {} min). El juego no se relanza.",
+         y {} s de captura cada una{} (unos {} min). El juego no se relanza.",
         game.name,
         game.target.pid,
         args.rounds,
         args.apply.level,
         args.warmup,
         args.seconds,
-        (per_step * 2 * u64::from(args.rounds)).div_ceil(60)
+        if args.no_warmup_run {
+            ""
+        } else {
+            ", más una pasada de calentamiento que no cuenta"
+        },
+        (per_step * (2 * u64::from(args.rounds) + u64::from(!args.no_warmup_run))).div_ceil(60)
     );
     if args.apply.level == Level::Extremo {
         println!(
@@ -535,6 +545,17 @@ fn rounds(
     game: &ProcessInfo,
     captures: &mut Captures,
 ) -> Result<()> {
+    if !args.no_warmup_run {
+        // El equipo está sin cambios (no hay sesión abierta): es una pasada de A que se tira.
+        session.stop.check()?;
+        println!(
+            "
+Pasada de calentamiento (sin cambios, no cuenta)"
+        );
+        let capture = measure(session, args, game)?;
+        println!("Calentamiento (descartado): {}", capture_line(&capture));
+        tracing::info!(game = %game.name, ?capture, "pasada de calentamiento de bench");
+    }
     for round in 1..=args.rounds {
         for side in [Side::A, Side::B] {
             session.stop.check()?;
