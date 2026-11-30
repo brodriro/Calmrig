@@ -4,7 +4,7 @@ Herramienta en Rust que prepara el sistema para jugar. Limita los procesos de fo
 
 **No promete más FPS.** El efecto depende de cada equipo: puede ayudar cuando hay programas de fondo que de verdad compiten con el juego por la CPU o el disco, y no puede arreglar un límite de la GPU ni un procesador que baja de frecuencia por calor. En las pruebas hechas en un portátil con Counter-Strike 2 limitado por la CPU y la CPU limitada por el calor, Agresivo y Extremo quedaron dentro de la variación entre partidas iguales. Con **Medir** puedes comprobar en tu propio PC si te sirve.
 
-> **Estado: pre-release (0.1.0), solo Windows.** El instalador no está firmado, así que Windows SmartScreen mostrará un aviso. Linux y macOS tienen una base que compila y pasa los tests, pero todavía no aplican cambios.
+> **Estado: pre-release (0.1.0), solo Windows.** El instalador no está firmado, así que Windows SmartScreen mostrará un aviso. Linux y macOS no tienen instalador: en Linux el motor funciona en parte (probado en un Arch real) y en macOS hay detección del equipo y control de procesos sin probar en un Mac.
 
 ## Qué hace
 
@@ -16,7 +16,8 @@ Herramienta en Rust que prepara el sistema para jugar. Limita los procesos de fo
 - **Watchdog**: al cerrar el juego deshace los cambios de la sesión, también con la ventana de FrameRush cerrada.
 - **Perfiles por juego**: guarda lo elegido para cada juego y puede aplicarlo solo al abrirlo desde Steam.
 - **Sensores**: temperatura de la GPU (NVIDIA) y ventiladores. Lo que no se puede leer aparece como «No disponible», nunca como 0.
-- **Medir FPS** (Windows): con el juego abierto, «Medir» captura los FPS, aplica lo marcado y vuelve a capturar, y compara FPS medio, 1 % low y frametime antes y después. Usa [PresentMon](https://github.com/GameTechDev/PresentMon) de Intel, que va en el instalador. En la CLI: `framerush fps --game <exe o PID>`.
+- **Medir FPS**: con el juego abierto, «Medir» alterna varias rondas sin cambios (A) y con lo marcado aplicado (B) en la misma partida y, para cada métrica (FPS medio, 1 % y 0,1 % low, tirones, CPU y GPU ocupadas), dice si mejora, empeora o queda dentro del ruido. Al terminar o cancelar restaura el equipo. En Windows usa [PresentMon](https://github.com/GameTechDev/PresentMon) de Intel, que va en el instalador, y el encabezado muestra los FPS en vivo; en Linux lee el registro de [MangoHud](https://github.com/flightlessmango/MangoHud) (`mangohud %command%` con `output_folder` y `autostart_log=1`).
+- **CLI de medición**: `framerush fps --game <exe o PID>` para una captura y, en Windows, `framerush bench --game <exe>` para la prueba A/B (`--only <ajuste>` mide un solo ajuste y `--hotkey F9` sincroniza cada captura con un recorrido).
 - Interfaz en español e inglés, con línea de comandos (`framerush`) para todo.
 
 ## Seguridad
