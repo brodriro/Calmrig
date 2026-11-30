@@ -439,7 +439,45 @@ fn fps(query: &str, seconds: u32) -> Result<()> {
     );
     let per_second: Vec<String> = per_second.iter().map(u32::to_string).collect();
     println!("FPS por segundo: {}", per_second.join(" "));
+    let refresh_hz =
+        Os::current().and_then(|os| framerush_core::game_refresh_hz(&native_device(os)));
+    print_fps_cap(framerush_core::suggest_fps_cap(Some(&stats), refresh_hz));
     Ok(())
+}
+
+/// Sugerencia de `fps-cap` tras `framerush fps`: es una hipótesis y no se aplica sola.
+#[cfg(windows)]
+fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core::NoFpsCap>) {
+    use framerush_core::{CapBasis, NoFpsCap};
+
+    let s = match advice {
+        Ok(s) => s,
+        Err(reason) => {
+            let why = match reason {
+                NoFpsCap::NoMeasurement => "no hay una medición utilizable",
+                NoFpsCap::GpuBound => "limita la GPU y la idea es para juegos limitados por la CPU",
+                NoFpsCap::UnknownBound => "no se sabe si limita la CPU",
+                NoFpsCap::NotLimiting => "un tope no quedaría por debajo del FPS medio",
+            };
+            println!("Tope de FPS:     sin sugerencia ({why})");
+            return;
+        }
+    };
+    let basis = match (s.basis, s.refresh_hz) {
+        (CapBasis::RefreshRate, Some(hz)) => {
+            format!("los Hz del monitor ({hz} Hz), que el 1 % low alcanza")
+        }
+        (_, Some(hz)) => format!("el 1 % low, por debajo de los {hz} Hz del monitor"),
+        (_, None) => "el 1 % low; estimado: no se detectaron los Hz del monitor".to_owned(),
+    };
+    println!("Tope de FPS:     {} (sugerencia, según {basis})", s.cap);
+    println!(
+        "                 Hipótesis sin medir: con la CPU limitando, un tope algo por debajo de lo \
+         que el equipo sostiene podría bajar su temperatura y estabilizar el 1 % low. No se \
+         aplica sola: pruébalo con framerush bench (p. ej. `framerush bench --game <exe> \
+         --appid <id> --fps-cap {}` si el juego tiene adaptador).",
+        s.cap
+    );
 }
 
 /// `framerush frozen`: lista los congelados por otro programa y, con `resume`, los reanuda.
