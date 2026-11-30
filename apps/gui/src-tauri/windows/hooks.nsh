@@ -32,9 +32,9 @@
     ${EndIf}
     ${If} $2 = 2
       ${If} $LANGUAGE = 1034
-        StrCpy $3 "FrameRush puede leer la temperatura de la CPU con el driver PawnIO (pawnio.eu), que no está instalado o es anterior a la 2.0.$\r$\n$\r$\n¿Instalarlo ahora?"
+        StrCpy $3 "FrameRush puede leer la temperatura de la CPU y los ventiladores de la placa con el driver PawnIO (pawnio.eu), que no está instalado o es anterior a la 2.0.$\r$\n$\r$\n¿Instalarlo ahora?"
       ${Else}
-        StrCpy $3 "FrameRush can read the CPU temperature with the PawnIO driver (pawnio.eu), which is missing or older than 2.0.$\r$\n$\r$\nInstall it now?"
+        StrCpy $3 "FrameRush can read the CPU temperature and motherboard fans with the PawnIO driver (pawnio.eu), which is missing or older than 2.0.$\r$\n$\r$\nInstall it now?"
       ${EndIf}
       MessageBox MB_YESNO|MB_ICONQUESTION $3 /SD IDNO IDNO pawnio_done
         ExecWait '"$INSTDIR\pawnio\PawnIO_setup.exe" -install' $0

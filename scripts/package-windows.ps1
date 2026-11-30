@@ -27,7 +27,7 @@ $pawnIoModulesUrl = 'https://github.com/namazso/PawnIO.Modules/releases/download
 $pawnIoModulesSha256 = '09698897ce19b92f1043a2e322cfcf0b1fe823e0b576971b178a65244fb0af9d'
 $pawnIoCopyingUrl = 'https://raw.githubusercontent.com/namazso/PawnIO.Modules/0.2.12/COPYING'
 $pawnIoCopyingSha256 = 'dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551'
-$pawnIoModules = 'IntelMSR.bin', 'AMDFamily17.bin'
+$pawnIoModules = 'IntelMSR.bin', 'AMDFamily17.bin', 'LpcIO.bin'
 
 function Invoke-Checked {
     & $args[0] $args[1..($args.Length - 1)]

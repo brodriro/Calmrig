@@ -12,6 +12,7 @@
       "licenses/PawnIO-NOTICE.txt",
       "pawnio/IntelMSR.bin",
       "pawnio/AMDFamily17.bin",
+      "pawnio/LpcIO.bin",
       "pawnio/COPYING.txt",
       "pawnio/PawnIO_setup.exe"
     ],
