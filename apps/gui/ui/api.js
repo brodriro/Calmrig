@@ -85,7 +85,9 @@
 
     /*
      * «Medir» (perf-measure, It3.1): FPS del juego durante `seconds` con PresentMon.
-     * { stats: { frames, avgFps, low1Fps, avgFrametimeMs }, series: [igual, uno por segundo] }.
+     * { stats: { frames, avgFps, low1Fps, low01Fps, avgFrametimeMs, stutters, avgCpuBusyMs,
+     * avgGpuBusyMs, bound }, stutterFactor, series: [igual, uno por segundo] }. avgCpuBusyMs y
+     * avgGpuBusyMs son null si PresentMon no los dio; bound es cpu, gpu o unknown.
      */
     measureFps(appid, seconds) { return T.core.invoke('measure_fps', { appid, seconds, lang: lang() }); },
 

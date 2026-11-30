@@ -352,8 +352,35 @@
     $('#perfAfter').setAttribute('points', line(series[1]));
     DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
     $('.perfNoise').hidden = !(p.before && p.after);
+    renderPerfStats(p);
     if (S.perfBusy) return;
     setText('.perfSum', perfSummary(m, p) || t(D.caps.fps ? 'perf-none' : 'perf-unavailable'));
+  }
+
+  /* Tabla de la captura entera: FPS, lows, tirones, CPU y GPU ocupadas y qué limita. Un dato que
+     PresentMon no dio (CPU o GPU ocupada) sale como «No disponible», nunca como 0. */
+  const fmtMs = v => (v == null ? `<span class="na">${t('unavailable')}</span>` : `${v.toFixed(1)} ms`);
+  const PERF_STATS = [
+    ['perf-st-avg', s => `${Math.round(s.avgFps)} FPS`],
+    ['perf-st-low1', s => `${Math.round(s.low1Fps)} FPS`],
+    ['perf-st-low01', s => `${Math.round(s.low01Fps)} FPS`],
+    ['perf-st-stutters', s => s.stutters.toLocaleString(I18N.lang)],
+    ['perf-st-cpu', s => fmtMs(s.avgCpuBusyMs)],
+    ['perf-st-gpu', s => fmtMs(s.avgGpuBusyMs)],
+    ['perf-st-bound', s => esc(t('perf-bound-' + s.bound))],
+  ];
+  function renderPerfStats(p) {
+    const box = $('.pst'); if (!box) return;
+    box.hidden = !p.before;
+    if (!p.before) { box.innerHTML = ''; return; }
+    const caps = [p.before, p.after].filter(Boolean);
+    const factor = p.before.stutterFactor.toLocaleString(I18N.lang);
+    const head = `<span></span><small>${t('perf-st-before')}</small><small>${p.after ? t('perf-st-after') : ''}</small>`;
+    box.innerHTML = head + PERF_STATS.map(([key, fmt]) => {
+      const label = key === 'perf-st-stutters' ? t(key, { factor }) : t(key);
+      const title = key === 'perf-st-stutters' ? ` title="${esc(t('perf-st-stutters-title', { factor }))}"` : '';
+      return `<span${title}>${esc(label)}</span>` + caps.map(c => `<b>${fmt(c.stats)}</b>`).join('') + (caps.length < 2 ? '<b></b>' : '');
+    }).join('');
   }
 
   function perfSummary(m, p) {
