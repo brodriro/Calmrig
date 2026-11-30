@@ -23,7 +23,7 @@
 //! - evento `device-changed` (It6.1): cambió la pantalla, la alimentación o los dispositivos; la
 //!   UI vuelve a leer el equipo.
 //! - `export_diagnostics` (It4.5): informe JSON en Descargas con los logs locales de `tracing`.
-//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (solo Windows); la UI alterna capturas A y B como `framerush bench`, `cancel_measure` corta la captura en curso y `bench_summary` compara cada lado.
+//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (Windows) o el log de MangoHud (Linux); la UI alterna capturas A y B como `framerush bench`, `cancel_measure` corta la captura en curso y `bench_summary` compara cada lado.
 
 // Sin consola en las compilaciones de release de Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

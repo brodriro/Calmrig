@@ -84,11 +84,14 @@
     launchGame(appid) { return T.core.invoke('launch_game', { appid, lang: lang() }); },
 
     /*
-     * «Medir» (perf-measure, It3.1): FPS del juego durante `seconds` con PresentMon.
+     * «Medir» (perf-measure, It3.1): FPS del juego durante `seconds` con PresentMon (Windows) o
+     * el log de MangoHud (Linux).
      * { stats: { frames, avgFps, low1Fps, low01Fps, avgFrametimeMs, stutters, avgCpuBusyMs,
      * avgGpuBusyMs, bound }, stutterFactor, series: [igual, uno por segundo] }. avgCpuBusyMs y
-     * avgGpuBusyMs son null si PresentMon no los dio; bound es cpu, gpu o unknown.
-     * focused: false si el juego no estuvo siempre en primer plano (la captura se descarta).
+     * avgGpuBusyMs son null si PresentMon no los dio (MangoHud nunca los da); bound es cpu, gpu
+     * o unknown.
+     * focused: false si el juego no estuvo siempre en primer plano (la captura se descarta);
+     * null si en este SO no se comprueba (Linux: la captura cuenta).
      * fpsCap: { cap, basis: onePercentLow | refreshRate, refreshHz } o null; es una hipótesis.
      * `refreshHz` (device.refreshHz) puede ser null. null si se canceló con cancelMeasure().
      */

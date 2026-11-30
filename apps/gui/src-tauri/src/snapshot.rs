@@ -57,12 +57,13 @@ struct Caps {
     timer: bool,
     /// `write` si se puede fijar la GPU del exe; `null` si no hay nada que elegir.
     gpu: Option<&'static str>,
-    /// Fuente de FPS: `presentmon` si está instalado junto a la app; `null` sin medición
-    /// (MangoHud en Linux aún no está).
+    /// Fuente de FPS: `presentmon` si está instalado junto a la app, `mangohud` en Linux;
+    /// `null` sin medición (macOS).
     fps: Option<&'static str>,
 }
 
-/// Con qué se miden los FPS en este equipo (`perf-measure`).
+/// Con qué se miden los FPS en este equipo (`perf-measure`). En Linux no se puede saber antes
+/// de medir si MangoHud registra el juego: si no, la medición da el error con cómo activarlo.
 fn fps_source() -> Option<&'static str> {
     #[cfg(windows)]
     {
@@ -70,7 +71,11 @@ fn fps_source() -> Option<&'static str> {
             .frame_capture_available()
             .then_some("presentmon")
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        Some("mangohud")
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         None
     }

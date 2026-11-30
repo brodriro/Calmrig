@@ -369,7 +369,8 @@
   }
 
   /* Tabla A/B: por métrica, media ± desviación de cada lado, Δ (Δ %) y veredicto (core::compare).
-     Un dato que PresentMon no dio en alguna captura no concluye: nunca se rellena con 0. */
+     Un dato que PresentMon no dio (o MangoHud, que nunca da la CPU ni la GPU ocupadas) no
+     concluye: nunca se rellena con 0. */
   const PERF_ROWS = { avgFps: 'perf-st-avg', low1Fps: 'perf-st-low1', low01Fps: 'perf-st-low01', avgFrametimeMs: 'perf-st-frametime', stutters: 'perf-st-stutters', avgCpuBusyMs: 'perf-st-cpu', avgGpuBusyMs: 'perf-st-gpu' };
   const PERF_VERDICT = { Mejora: ['perf-v-mejora', 'ok'], Empeora: ['perf-v-empeora', 'bad'], DentroDelRuido: ['perf-v-ruido', ''] };
   const num = v => v.toLocaleString(I18N.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -385,7 +386,10 @@
       const label = key === 'perf-st-stutters' ? t(key, { factor }) : t(key);
       const title = key === 'perf-st-stutters' ? ` title="${esc(t('perf-st-stutters-title', { factor }))}"` : '';
       const c = r.comparison;
-      if (!c) return `<span${title}>${esc(label)}</span><b class="na">—</b><b class="na">—</b><b class="na">—</b><em>${esc(t('perf-v-none'))}</em>`;
+      /* Sin el dato en alguna captura (MangoHud nunca da la CPU ni la GPU ocupadas) es «No
+         disponible»; con el dato pero pocas capturas, «no concluye». */
+      const missing = [...p.a, ...p.b].some(x => x.stats[r.metric] == null);
+      if (!c) return `<span${title}>${esc(label)}</span><b class="na">—</b><b class="na">—</b><b class="na">—</b><em>${esc(t(missing ? 'unavailable' : 'perf-v-none'))}</em>`;
       const side = s => `${num(s.mean)} ± ${num(s.sd)}`;
       const pct = c.delta_pct == null ? '' : ` (${signed(c.delta_pct)} %)`;
       const [v, cls] = PERF_VERDICT[c.verdict] || [c.verdict, ''];
@@ -402,7 +406,8 @@
     const m = p.last; if (!m) return '';
     const st = m.stats, ms = v => v.toFixed(1), parts = [];
     if (st.bound === 'cpu' || st.bound === 'gpu') parts.push(t('perf-diag-' + st.bound, { cpu: ms(st.avgCpuBusyMs), gpu: ms(st.avgGpuBusyMs) }));
-    else parts.push(t(st.avgCpuBusyMs == null || st.avgGpuBusyMs == null ? 'perf-diag-unknown-missing' : 'perf-diag-unknown-tie'));
+    else if (st.avgCpuBusyMs != null && st.avgGpuBusyMs != null) parts.push(t('perf-diag-unknown-tie'));
+    else parts.push(t(D.caps.fps === 'mangohud' ? 'perf-diag-unknown-mangohud' : 'perf-diag-unknown-missing'));
     const heat = m.heat || {}, temp = heat.cpuMax ?? null, tj = D.device.cpu?.tjmax ?? null;
     const al = first('thermal-alert-threshold'), alert = al && al.value !== '' ? +al.value : null;
     const known = alert != null && (tj != null || !!al.dataset.touched);
@@ -460,6 +465,12 @@
       try { r = await api.measureFps(g.appid, s, D.device.refreshHz); if (r) r.heat = S.cap; } finally { S.cap = null; }
       perfCheck();
       if (!r) throw PERF_STOPPED;
+      if (r.focused == null) {
+        /* En este SO no se sabe la ventana en primer plano (Linux): la captura cuenta y se avisa
+           una vez por medición. */
+        if (!S.perf.focusUnchecked) { S.perf.focusUnchecked = true; toast(t('perf-focus-unchecked'), 8000); }
+        return r;
+      }
       if (r.focused) return r;
       toast(t('perf-unfocused', { attempt, max: PERF_ATTEMPTS }), 5000);
     }
