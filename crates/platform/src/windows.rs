@@ -26,6 +26,7 @@ mod hotkey;
 mod integrity;
 mod inventory;
 mod nvapi;
+mod package;
 mod pdh;
 mod power;
 mod presentmon;
