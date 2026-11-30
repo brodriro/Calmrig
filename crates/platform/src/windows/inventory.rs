@@ -12,7 +12,13 @@
 //!   `Win32_ComputerSystem.Manufacturer` y VBS de `Win32_DeviceGuard`
 //!   (`VirtualizationBasedSecurityStatus` 2 = en ejecución).
 //! - Apps: `DisplayName` de las subclaves de `...\CurrentVersion\Uninstall` en HKLM (64 y 32
-//!   bits) y HKCU (Microsoft Learn, "Uninstall Registry Key"). Las apps MSIX no salen ahí.
+//!   bits) y HKCU (Microsoft Learn, "Uninstall Registry Key"). Las apps MSIX (las de la
+//!   Store, como gran parte del software de los fabricantes de portátiles) no salen ahí: se
+//!   suman los `Package.DisplayName` de los paquetes principales del usuario actual con
+//!   `PackageManager.FindPackagesForUserWithPackageTypes("", Main)`; con el SID vacío no pide
+//!   admin (Microsoft Learn,
+//!   <https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.packagemanager.findpackagesforuserwithpackagetypes>
+//!   y <https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.package.displayname>).
 //! - HAGS: `D3DKMTQueryAdapterInfo(KMTQAITYPE_WDDM_2_7_CAPS)` por cada adaptador DXGI; el bit 0
 //!   es `HwSchSupported` (Windows SDK 10.0.26100, `shared/d3dkmdt.h`).
 //! - Hipervisor (V6): `Win32_OptionalFeature` con `InstallState` 1 (Enabled, Microsoft Learn).
@@ -25,6 +31,7 @@ use super::cpus::{CpuSet, system_cpu_sets};
 use super::registry::{self, Hive};
 use super::wmi;
 use crate::{Battery, Core, CoreKind, Cpu, Gpu, GpuVendor, PciId, PlatformError, Result};
+use windows::Management::Deployment::{PackageManager, PackageTypes};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_DESC1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND,
     IDXGIFactory1,
@@ -33,6 +40,7 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::SecurityCenter::{
     IWSCProductList, WSC_SECURITY_PROVIDER_ANTIVIRUS, WSCProductList,
 };
+use windows::core::HSTRING;
 use windows_sys::Wdk::Graphics::Direct3D::{
     D3DKMT_CLOSEADAPTER, D3DKMT_OPENADAPTERFROMLUID, D3DKMT_QUERYADAPTERINFO, D3DKMT_WDDM_2_7_CAPS,
     D3DKMTCloseAdapter, D3DKMTOpenAdapterFromLuid, D3DKMTQueryAdapterInfo,
@@ -346,10 +354,26 @@ const UNINSTALL: [(Hive, &str); 3] = [
     ),
 ];
 
-/// Nombres de las apps instaladas, ordenados y sin repetir. Una entrada que no se puede leer
-/// se salta.
+/// Nombre visible de los paquetes MSIX principales (no frameworks, recursos ni extensiones)
+/// del usuario actual. Un paquete sin nombre legible se salta.
+fn store_apps() -> Result<Vec<String>> {
+    let os = |e: windows::core::Error| PlatformError::Os(format!("PackageManager: {e}"));
+    let manager = PackageManager::new().map_err(os)?;
+    let packages = manager
+        .FindPackagesByUserSecurityIdWithPackageTypes(&HSTRING::new(), PackageTypes::Main)
+        .map_err(os)?;
+    Ok(packages
+        .into_iter()
+        .filter_map(|p| p.DisplayName().ok())
+        .map(|n| n.to_string().trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect())
+}
+
+/// Nombres de las apps instaladas (Win32 y de la Store), ordenados y sin repetir. Una entrada
+/// que no se puede leer se salta, y si la API de paquetes falla quedan solo las Win32.
 pub(super) fn installed_apps() -> Result<Vec<String>> {
-    let mut apps = vec![];
+    let mut apps = store_apps().unwrap_or_default();
     for (hive, root) in UNINSTALL {
         for key in registry::subkeys(hive, root)? {
             let path = format!(r"{root}\{key}");
@@ -435,6 +459,10 @@ mod tests {
                 .iter()
                 .all(|f| HYPERVISOR_FEATURES.contains(&f.as_str()))
         );
+        // Windows Server sin el servicio de paquetes: basta con que no reviente.
+        if let Ok(store) = store_apps() {
+            assert!(store.iter().all(|n| !n.is_empty()));
+        }
         let apps = installed_apps().unwrap();
         assert!(
             apps.windows(2).all(|w| w[0] < w[1]),
