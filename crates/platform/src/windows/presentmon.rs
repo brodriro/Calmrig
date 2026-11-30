@@ -7,10 +7,12 @@
 //! lanza una ruta que mande el cliente.
 
 use crate::{FrameSample, PlatformError, Result};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
@@ -64,15 +66,8 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
         .spawn()
         .map_err(|e| PlatformError::Os(format!("lanzar PresentMon: {e}")))?;
     // Las dos salidas se leen en hilos para que ninguna llene su pipe y bloquee al proceso.
-    let read = |mut pipe: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut out = String::new();
-            let _ = pipe.read_to_string(&mut out);
-            out
-        })
-    };
-    let stdout = child.stdout.take().map(|p| read(Box::new(p)));
-    let stderr = child.stderr.take().map(|p| read(Box::new(p)));
+    let stdout = child.stdout.take().map(read_all);
+    let stderr = child.stderr.take().map(read_all);
     let deadline = Instant::now() + Duration::from_secs(u64::from(seconds)) + GRACE;
     let status = loop {
         match child.try_wait() {
@@ -86,13 +81,17 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
             Err(e) => return Err(PlatformError::Os(format!("esperar a PresentMon: {e}"))),
         }
     };
-    let join = |h: Option<std::thread::JoinHandle<String>>| {
-        h.and_then(|h| h.join().ok()).unwrap_or_default()
-    };
+    let join = |h: Option<JoinHandle<String>>| h.and_then(|h| h.join().ok()).unwrap_or_default();
     let (stdout, stderr) = (join(stdout), join(stderr));
     if status.success() {
-        return Ok(parse(&stdout, pid));
+        Ok(parse(&stdout, pid))
+    } else {
+        Err(failure(status, &stderr))
     }
+}
+
+/// El error de una sesión de PresentMon que terminó mal, con su línea `error:` de `stderr`.
+fn failure(status: ExitStatus, stderr: &str) -> PlatformError {
     // Mensaje de PresentMon 2.6.0 sin privilegios (probado el 2026-11-29): «error: failed to
     // start trace session: access denied.»
     let detail = stderr
@@ -102,11 +101,157 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
         .trim()
         .to_owned();
     if stderr.to_ascii_lowercase().contains("access denied") {
-        Err(PlatformError::AccessDenied(format!("PresentMon: {detail}")))
+        PlatformError::AccessDenied(format!("PresentMon: {detail}"))
     } else {
-        Err(PlatformError::Os(format!(
-            "PresentMon ({status}): {detail}"
-        )))
+        PlatformError::Os(format!("PresentMon ({status}): {detail}"))
+    }
+}
+
+/// Lee `pipe` entero en otro hilo, para que no se llene y bloquee a PresentMon.
+fn read_all(mut pipe: impl Read + Send + 'static) -> JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = pipe.read_to_string(&mut out);
+        out
+    })
+}
+
+/// Sesión continua de PresentMon para el contador de FPS en vivo: sin `--timed`, con la salida
+/// CSV por stdout leída línea a línea en otro hilo (PresentMon 2.6.0 hace `fflush` de cada fila
+/// cuando escribe en stdout, `PresentMon/CsvOutput.cpp`:
+/// <https://github.com/GameTechDev/PresentMon/blob/v2.6.0/PresentMon/CsvOutput.cpp>).
+///
+/// Termina sola al cerrarse el juego (`--terminate_on_proc_exit`). Soltarla la para: se mata
+/// el proceso y se cierra su sesión ETW con `--terminate_existing_session`, que si no quedaría
+/// abierta. Opciones de README-ConsoleApplication.md de la v2.6.0:
+/// <https://github.com/GameTechDev/PresentMon/blob/v2.6.0/README-ConsoleApplication.md>.
+#[derive(Debug)]
+pub(crate) struct Live {
+    child: Child,
+    exe: PathBuf,
+    session: String,
+    stream: Arc<Mutex<Stream>>,
+    reader: Option<JoinHandle<()>>,
+    stderr: Option<JoinHandle<String>>,
+    /// PresentMon ya terminó: no hay nada que parar.
+    ended: bool,
+}
+
+impl Live {
+    /// Empieza a medir `pid`. Que no haya permiso para la sesión ETW se sabe después, en
+    /// [`Live::take`]: PresentMon arranca y termina con «access denied».
+    pub(crate) fn start(exe: &Path, pid: u32) -> Result<Self> {
+        // Nombre distinto del de `run` («Medir» y `bench`): el `--stop_existing_session` de una
+        // no cierra la otra.
+        let session = format!("FrameRush-live-{}", std::process::id());
+        let mut child = Command::new(exe)
+            .args(["--process_id", &pid.to_string()])
+            .arg("--terminate_on_proc_exit")
+            // Las mismas columnas que `run` (ver allí por qué sin `--v2_metrics`).
+            .args(["--output_stdout", "--no_console_stats"])
+            .args(["--session_name", &session])
+            .arg("--stop_existing_session")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| PlatformError::Os(format!("lanzar PresentMon: {e}")))?;
+        let stream = Arc::new(Mutex::new(Stream::new(pid)));
+        let reader = child.stdout.take().map(|out| {
+            let stream = Arc::clone(&stream);
+            std::thread::spawn(move || {
+                for line in BufReader::new(out).lines() {
+                    let Ok(line) = line else { return };
+                    match stream.lock() {
+                        Ok(mut s) => s.push(&line),
+                        Err(_) => return,
+                    }
+                }
+            })
+        });
+        let stderr = child.stderr.take().map(read_all);
+        Ok(Self {
+            child,
+            exe: exe.to_owned(),
+            session,
+            stream,
+            reader,
+            stderr,
+            ended: false,
+        })
+    }
+
+    /// Los fotogramas de la cadena principal desde la última llamada. `None` si PresentMon
+    /// terminó bien (el juego se cerró); error si terminó mal (`AccessDenied` sin permiso para
+    /// la sesión ETW).
+    pub(crate) fn take(&mut self) -> Result<Option<Vec<FrameSample>>> {
+        if self.ended {
+            return Ok(None);
+        }
+        let status = self
+            .child
+            .try_wait()
+            .map_err(|e| PlatformError::Os(format!("esperar a PresentMon: {e}")))?;
+        let Some(status) = status else {
+            return self
+                .stream
+                .lock()
+                .map(|mut s| Some(s.take()))
+                .map_err(|_| PlatformError::Os("lectura de PresentMon rota".into()));
+        };
+        self.ended = true;
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+        let stderr = self
+            .stderr
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+        if status.success() {
+            Ok(None)
+        } else {
+            Err(failure(status, &stderr))
+        }
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        if self.ended || matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        stop_session(&self.exe, &self.session);
+    }
+}
+
+/// Cuánto se espera a que `--terminate_existing_session` cierre la sesión.
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Cierra la sesión ETW `session` que deja abierta un PresentMon matado.
+fn stop_session(exe: &Path, session: &str) {
+    let child = Command::new(exe)
+        .args(["--session_name", session])
+        .arg("--terminate_existing_session")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+    let Ok(mut child) = child else {
+        return;
+    };
+    let deadline = Instant::now() + STOP_TIMEOUT;
+    while matches!(child.try_wait(), Ok(None)) {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 

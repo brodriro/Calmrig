@@ -206,6 +206,22 @@ impl WindowsPlatform {
         Ok(frames.iter().map(|f| f.frametime_ms).collect())
     }
 
+    /// Empieza a medir `target` de forma continua, para el contador de FPS en vivo: los
+    /// fotogramas se piden con [`LiveFrames::take`]. Si este proceso no tiene permiso para la
+    /// sesión ETW y hay helper, sigue en el helper; sin helper, `take` da `AccessDenied` (nunca
+    /// pide elevar).
+    pub fn live_frames(&self, target: &Target) -> Result<LiveFrames> {
+        self.revalidate(target)?;
+        let exe = presentmon::locate().ok_or(PlatformError::Unsupported(
+            "medir FPS: PresentMon no está junto a FrameRush",
+        ))?;
+        Ok(LiveFrames {
+            source: LiveSource::Here(presentmon::Live::start(&exe, target.pid)?),
+            target: target.clone(),
+            helper: self.helper.clone(),
+        })
+    }
+
     fn capture_here(&self, target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
         presentmon::check_seconds(seconds)?;
         self.revalidate(target)?;
@@ -213,6 +229,51 @@ impl WindowsPlatform {
             "medir FPS: PresentMon no está junto a FrameRush",
         ))?;
         presentmon::run(&exe, target.pid, seconds)
+    }
+}
+
+/// Medición continua de un juego ([`WindowsPlatform::live_frames`]). Soltarla para PresentMon y
+/// cierra su sesión ETW.
+#[derive(Debug)]
+pub struct LiveFrames {
+    source: LiveSource,
+    target: Target,
+    helper: Option<Helper>,
+}
+
+#[derive(Debug)]
+enum LiveSource {
+    Here(presentmon::Live),
+    /// La sesión corre en el helper.
+    Helper(Helper),
+}
+
+impl LiveFrames {
+    /// Los fotogramas de la cadena principal del juego desde la última llamada (vacío mientras
+    /// arranca la sesión o si el juego no presentó nada). `None` si la medición terminó porque
+    /// el juego se cerró.
+    pub fn take(&mut self) -> Result<Option<Vec<FrameSample>>> {
+        let taken = match &mut self.source {
+            LiveSource::Here(live) => live.take(),
+            LiveSource::Helper(helper) => helper.take_live(),
+        };
+        match (taken, &self.source, &self.helper) {
+            // Sin permiso para la sesión ETW: se sigue en el helper, como `capture_frames`.
+            (Err(PlatformError::AccessDenied(_)), LiveSource::Here(_), Some(helper)) => {
+                helper.start_live(&self.target)?;
+                self.source = LiveSource::Helper(helper.clone());
+                Ok(Some(Vec::new()))
+            }
+            (taken, _, _) => taken,
+        }
+    }
+}
+
+impl Drop for LiveFrames {
+    fn drop(&mut self) {
+        if let LiveSource::Helper(helper) = &self.source {
+            let _ = helper.stop_live();
+        }
     }
 }
 
