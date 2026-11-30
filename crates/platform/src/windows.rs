@@ -27,6 +27,7 @@ mod integrity;
 mod inventory;
 mod nvapi;
 mod package;
+mod pawnio;
 mod pdh;
 mod power;
 mod presentmon;
@@ -95,8 +96,8 @@ unsafe extern "system" {
 const SYSTEM_MEMORY_LIST_INFORMATION: i32 = 0x50;
 const MEMORY_PURGE_STANDBY_LIST: i32 = 4;
 
-/// Plataforma de Windows.
-#[derive(Debug, Default)]
+/// Plataforma de Windows. Las copias comparten el helper.
+#[derive(Debug, Default, Clone)]
 pub struct WindowsPlatform {
     /// Helper elevado para los ajustes que piden admin. Sin él se intentan en este proceso,
     /// que falla con `AccessDenied` si no está elevado.
@@ -175,6 +176,19 @@ impl WindowsPlatform {
     fn acer_query(&self, query: AcerQuery) -> Result<u64> {
         match (acer::query(query), &self.helper) {
             (Err(PlatformError::AccessDenied(_)), Some(helper)) => helper.acer(query),
+            (result, _) => result,
+        }
+    }
+}
+
+/// Temperatura de la CPU con el driver PawnIO (PLAN.md V2, módulo `pawnio`). Pide admin: sin
+/// elevar pasa por el helper si hay uno y, si no, devuelve `AccessDenied`.
+impl WindowsPlatform {
+    /// °C del paquete (Intel) o Tctl (AMD); `None` si la lectura no es válida. `NotFound` sin el
+    /// driver o sin los módulos en la carpeta `pawnio` junto al exe.
+    pub fn pawnio_cpu_temperature(&self) -> Result<Option<f32>> {
+        match (pawnio::cpu_temperature(), &self.helper) {
+            (Err(PlatformError::AccessDenied(_)), Some(helper)) => helper.cpu_temperature(),
             (result, _) => result,
         }
     }

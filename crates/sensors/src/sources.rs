@@ -1,6 +1,7 @@
 //! Qué fuentes de sensores tiene el equipo. El orden es el de preferencia: NVML (y hwmon en
-//! Linux), después el EC de los portátiles gaming de Acer en Windows y, como último recurso y
-//! solo si nada da ventiladores, el tacómetro de la GPU por NVAPI. En Windows se añade al
+//! Linux), después el EC de los portátiles gaming de Acer en Windows, el driver PawnIO para la
+//! temperatura de la CPU si nada la da y, como último recurso y solo si nada da ventiladores, el
+//! tacómetro de la GPU por NVAPI. En Windows se añade al
 //! final la frecuencia efectiva de la CPU por PDH (sin admin).
 
 use crate::{Kind, NvidiaGpus, SensorProvider};
@@ -10,6 +11,9 @@ use crate::{Label, Reading, Sensor};
 /// Nombre de la fuente del EC de Acer.
 #[cfg(windows)]
 const ACER_EC: &str = "EC Acer";
+/// Nombre de la fuente del driver PawnIO.
+#[cfg(windows)]
+const PAWNIO: &str = "PawnIO";
 
 /// Proveedores del equipo y nombres de todas las fuentes consultadas, encontraran algo o no
 /// (para explicar en la UI por qué falta un sensor).
@@ -62,17 +66,26 @@ fn detect_with(#[cfg(windows)] platform: framerush_platform::WindowsPlatform) ->
     let needs_admin = vec![];
     #[cfg(windows)]
     let needs_admin = {
+        use framerush_platform::PlatformError::AccessDenied;
+        let mut needs_admin = vec![];
         checked.push(ACER_EC);
         let has_gpu_temperature = has(&mut providers, Kind::GpuTemperature);
-        match AcerEc::open(platform, !has_gpu_temperature) {
-            Ok(Some(ec)) => {
-                providers.push(Box::new(ec));
-                vec![]
-            }
-            Err(framerush_platform::PlatformError::AccessDenied(_)) => vec![ACER_EC],
+        match AcerEc::open(platform.clone(), !has_gpu_temperature) {
+            Ok(Some(ec)) => providers.push(Box::new(ec)),
+            Err(AccessDenied(_)) => needs_admin.push(ACER_EC),
             // Sin la interfaz (no es un Acer gaming) o sin esos sensores: nada que leer.
-            Ok(None) | Err(_) => vec![],
+            Ok(None) | Err(_) => {}
         }
+        if !has(&mut providers, Kind::CpuTemperature) {
+            checked.push(PAWNIO);
+            match platform.pawnio_cpu_temperature() {
+                Ok(_) => providers.push(Box::new(PawnIoCpu { platform })),
+                Err(AccessDenied(_)) => needs_admin.push(PAWNIO),
+                // Sin el driver, sin los módulos o con una CPU que no admiten.
+                Err(_) => {}
+            }
+        }
+        needs_admin
     };
     let has_fans = has(&mut providers, Kind::Fan);
     #[cfg(windows)]
@@ -167,6 +180,29 @@ impl SensorProvider for AcerEc {
                 }
             })
             .collect()
+    }
+}
+
+/// Temperatura de la CPU con el driver PawnIO: paquete en Intel, Tctl en AMD.
+#[cfg(windows)]
+struct PawnIoCpu {
+    platform: framerush_platform::WindowsPlatform,
+}
+
+#[cfg(windows)]
+impl SensorProvider for PawnIoCpu {
+    fn read(&mut self) -> Vec<Sensor> {
+        vec![Sensor {
+            id: "pawnio:cpu".into(),
+            label: Label::Named("CPU".into()),
+            kind: Kind::CpuTemperature,
+            reading: self
+                .platform
+                .pawnio_cpu_temperature()
+                .ok()
+                .flatten()
+                .map(Reading::Celsius),
+        }]
     }
 }
 

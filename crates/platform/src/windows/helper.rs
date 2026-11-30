@@ -78,6 +78,8 @@ enum Request {
     /// Lectura de los sensores del EC de Acer (solo lectura: `AcerQuery` no admite otras
     /// órdenes).
     Acer(AcerQuery),
+    /// Temperatura de la CPU con PawnIO (solo lectura).
+    CpuTemperature,
     /// Servicios de las reglas: detener durante la sesión y volver a arrancar.
     StopService(String),
     StartService(String),
@@ -131,6 +133,8 @@ enum Response {
     Pending,
     /// La medición continua terminó (el juego se cerró).
     Ended,
+    /// Temperatura en °C ([`Request::CpuTemperature`]); `None` si la lectura no es válida.
+    Celsius(Option<f32>),
     Failed(String),
 }
 
@@ -280,6 +284,15 @@ impl Helper {
     pub(super) fn acer(&self, query: AcerQuery) -> Result<u64> {
         match self.exchange(&Request::Acer(query))? {
             Response::Value(v) => Ok(v),
+            other => Err(PlatformError::Os(format!(
+                "respuesta del helper: {other:?}"
+            ))),
+        }
+    }
+
+    pub(super) fn cpu_temperature(&self) -> Result<Option<f32>> {
+        match self.exchange(&Request::CpuTemperature)? {
+            Response::Celsius(c) => Ok(c),
             other => Err(PlatformError::Os(format!(
                 "respuesta del helper: {other:?}"
             ))),
@@ -762,6 +775,12 @@ fn handle<
         Request::Acer(query) => {
             return match super::acer::query(query) {
                 Ok(v) => Response::Value(v),
+                Err(e) => Response::Failed(e.to_string()),
+            };
+        }
+        Request::CpuTemperature => {
+            return match super::pawnio::cpu_temperature() {
+                Ok(c) => Response::Celsius(c),
                 Err(e) => Response::Failed(e.to_string()),
             };
         }
