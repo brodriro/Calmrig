@@ -504,10 +504,27 @@ fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core
     println!(
         "                 Hipótesis sin medir: con la CPU limitando, un tope algo por debajo de lo \
          que el equipo sostiene podría bajar su temperatura y estabilizar el 1 % low. No se \
-         aplica sola: pruébalo con framerush bench (p. ej. `framerush bench --game <exe> \
-         --appid <id> --fps-cap {}` si el juego tiene adaptador).",
-        s.cap
+         aplica sola: {}.",
+        try_fps_cap(s.cap)
     );
+}
+
+/// Cómo probar el tope `cap` con lo que hay en este SO.
+#[cfg(windows)]
+fn try_fps_cap(cap: u32) -> String {
+    format!(
+        "pruébalo con framerush bench (p. ej. `framerush bench --game <exe> --appid <id> \
+         --fps-cap {cap}` si el juego tiene adaptador)"
+    )
+}
+
+/// Cómo probar el tope `cap` con lo que hay en este SO: `framerush bench` es solo de Windows.
+#[cfg(target_os = "linux")]
+fn try_fps_cap(cap: u32) -> String {
+    format!(
+        "pruébalo midiendo con `framerush fps` antes y después de poner un tope de {cap} FPS \
+         en el juego, varias veces cada uno, y compara"
+    )
 }
 
 /// `framerush frozen`: lista los congelados por otro programa y, con `resume`, los reanuda.
