@@ -24,6 +24,8 @@
 //!   UI vuelve a leer el equipo.
 //! - `export_diagnostics` (It4.5): informe JSON en Descargas con los logs locales de `tracing`.
 //! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (Windows) o el log de MangoHud (Linux); la UI alterna capturas A y B como `framerush bench`, `cancel_measure` corta la captura en curso y `bench_summary` compara cada lado.
+//! - evento `fps` (M3): FPS en vivo del juego que sigue la UI (`live_fps`), cada segundo, con
+//!   una sesión continua de PresentMon que «Medir» pausa mientras captura (módulo `live`).
 
 // Sin consola en las compilaciones de release de Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -33,6 +35,7 @@ mod bench;
 mod diagnostics;
 mod error;
 mod launch;
+mod live;
 mod overlay;
 mod profiles;
 mod snapshot;
@@ -558,15 +561,36 @@ async fn measure_fps(
     lang: Lang,
     sensors: tauri::State<'_, Sensors>,
     cancel: tauri::State<'_, MeasureCancel>,
+    live: tauri::State<'_, live::LiveFps>,
 ) -> Result<Option<actions::Measurement>, String> {
     let helper = helper(&sensors, lang)?;
     let cancel = Arc::clone(&cancel.0);
     cancel.store(false, Ordering::SeqCst);
+    let live = live.inner().clone();
     blocking(lang, move || {
+        // Una sola sesión de PresentMon sobre el juego: el contador en vivo espera.
+        let _pause = live.pause();
         actions::measure_fps(appid, seconds, refresh_hz, &cancel, helper, lang)
     })
     .await
     .inspect_err(|e| tracing::error!(error = %e, "la medición de FPS falló"))
+}
+
+/// Contador de FPS en vivo (evento `fps`): sigue el juego `appid` (`null` = ninguno, p. ej.
+/// mientras «Medir» alterna capturas). Cerrar la sesión de PresentMon puede tardar: fuera del
+/// hilo de la UI.
+#[tauri::command]
+async fn live_fps(
+    appid: Option<u32>,
+    lang: Lang,
+    live: tauri::State<'_, live::LiveFps>,
+) -> Result<(), String> {
+    let live = live.inner().clone();
+    blocking(lang, move || {
+        live.follow(appid, lang);
+        Ok(())
+    })
+    .await
 }
 
 /// Corta la captura de «Medir» en curso (la UI restaura el equipo después).
@@ -747,7 +771,8 @@ fn main() -> anyhow::Result<()> {
             set_auto_apply,
             measure_fps,
             cancel_measure,
-            bench_summary
+            bench_summary,
+            live_fps
         ])
         .setup(|app| {
             // Aquí y no antes: una segunda instancia ya ha salido (single-instance) y no pisa el
@@ -760,6 +785,9 @@ fn main() -> anyhow::Result<()> {
             app.manage(Watchdog(Mutex::new(None)));
             app.manage(Closed(AtomicBool::new(false)));
             app.manage(MeasureCancel::default());
+            let live = live::LiveFps::default();
+            live::spawn(app.handle().clone(), live.clone());
+            app.manage(live);
             app.manage(launch::Launch::default());
             launch::spawn(app.handle().clone());
             overlay::tray(app)?;
@@ -767,6 +795,12 @@ fn main() -> anyhow::Result<()> {
             app.manage(HardwareWatch(watch_hardware(app.handle())));
             Ok(())
         })
-        .run(tauri::generate_context!())?;
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            // Un PresentMon del contador en vivo no termina con la app: se para aquí.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<live::LiveFps>().stop();
+            }
+        });
     Ok(())
 }
