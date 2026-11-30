@@ -201,6 +201,9 @@ fn validate_recommendations(recs: &[Recommendation]) -> Result<(), RulesError> {
         if r.source.trim().is_empty() {
             bad("falta la fuente");
         }
+        if r.when.apps.iter().any(|a| a.trim().is_empty()) {
+            bad("when.apps tiene un nombre vacío (coincidiría con cualquier app)");
+        }
     }
     if problems.is_empty() {
         Ok(())
@@ -403,12 +406,67 @@ description = "Indexador de búsqueda."
         assert!(missing.is_empty(), "sin description_en: {missing:?}");
     }
 
+    /// V27: lista de apps instaladas simulada → solo las recomendaciones del software del
+    /// fabricante que está instalado, y solo en un portátil.
+    #[test]
+    fn oem_software_recommendations_follow_installed_apps() {
+        use framerush_core::recommendations_for;
+        use framerush_device::samples;
+        let recs = recommendations().unwrap();
+        let oem = |apps: &[&str], laptop: Option<bool>| -> Vec<String> {
+            let mut d = samples::hybrid_laptop();
+            d.os = framerush_platform::Os::Windows;
+            d.laptop = laptop;
+            d.installed_apps = apps.iter().map(|a| (*a).to_owned()).collect();
+            recommendations_for(&recs, &d, None)
+                .into_iter()
+                .filter(|r| !r.when.apps.is_empty())
+                .map(|r| r.id.clone())
+                .collect()
+        };
+        assert!(oem(&["Discord", "Steam"], Some(true)).is_empty());
+        assert_eq!(
+            oem(&["ARMOURY CRATE", "Steam"], Some(true)),
+            ["asus-armoury-crate-mode"]
+        );
+        assert_eq!(
+            oem(&["Lenovo Legion Zone"], Some(true)),
+            ["lenovo-performance-mode"]
+        );
+        assert_eq!(
+            oem(&["MSI Center", "OMEN Gaming Hub"], Some(true)),
+            ["msi-center-extreme-performance", "hp-omen-performance-mode"]
+        );
+        assert_eq!(
+            oem(&["Alienware Command Center Suite"], Some(true)),
+            ["dell-alienware-thermal-mode"]
+        );
+        // Sobremesa o sin saber si es portátil: nada (P15).
+        assert!(oem(&["MSI Center"], Some(false)).is_empty());
+        assert!(oem(&["MSI Center"], None).is_empty());
+    }
+
+    #[test]
+    fn recommendation_with_an_empty_app_name_is_rejected() {
+        let text = "[[recommendation]]
+id = \"x\"
+title = \"x\"
+steps = [\"x\"]
+source = \"x\"
+when = { apps = [\" \"] }
+";
+        assert!(matches!(
+            parse_recommendations("x.toml", text),
+            Err(RulesError::Invalid(_))
+        ));
+    }
+
     #[test]
     fn embedded_recommendations_are_valid_and_filtered_by_device() {
         use framerush_core::recommendations_for;
         use framerush_device::samples;
         let recs = recommendations().unwrap();
-        assert_eq!(recs.len(), 7);
+        assert_eq!(recs.len(), 12);
         let mut d = samples::hybrid_laptop();
         d.os = framerush_platform::Os::Windows;
         d.laptop = Some(true);
