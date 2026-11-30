@@ -20,9 +20,10 @@
 //!   (0x1A2); temperatura del paquete = TjMax − bits 16–23 de `MSR_IA32_PACKAGE_THERM_STATUS`
 //!   (0x1B1), válida si el bit 31 está a 1.
 //! - AMD familias 17h–1Ah (`AMDFamily17`, `ioctl_read_smn`): Tctl = (registro SMN 0x59800 >> 21)
-//!   × 0,125 °C, menos 49 °C si el bit 19 está a 1 o los bits 16–17 valen 3. Es Tctl: en algunos
-//!   Ryzen 1000/2000 y Threadripper va desplazada (tabla `tctl_offset_table` de `k10temp`), y esa
-//!   corrección no se aplica.
+//!   × 0,125 °C, menos 49 °C si el bit 19 está a 1 o los bits 16–17 valen 3. En algunos Ryzen
+//!   1000/2000 y Threadripper, Tctl va desplazada respecto a Tdie: como `k10temp`, si la familia
+//!   coincide y el nombre de la CPU (CPUID) contiene el modelo de `TCTL_OFFSETS`, se resta el
+//!   desplazamiento. En el resto de modelos se devuelve Tctl tal cual.
 
 #![allow(unsafe_code)]
 
@@ -57,6 +58,18 @@ const MSR_IA32_TEMPERATURE_TARGET: u64 = 0x1A2;
 const MSR_IA32_PACKAGE_THERM_STATUS: u64 = 0x1B1;
 const ZEN_REPORTED_TEMP_CTRL: u64 = 0x0005_9800;
 
+/// `tctl_offset_table` de `k10temp` (familia, texto del nombre del modelo, desplazamiento en
+/// milicelsius): Tdie = Tctl − desplazamiento.
+/// Fuente: https://raw.githubusercontent.com/torvalds/linux/master/drivers/hwmon/k10temp.c
+const TCTL_OFFSETS: [(u32, &str, u32); 6] = [
+    (0x17, "AMD Ryzen 5 1600X", 20000),
+    (0x17, "AMD Ryzen 7 1700X", 20000),
+    (0x17, "AMD Ryzen 7 1800X", 20000),
+    (0x17, "AMD Ryzen 7 2700X", 10000),
+    (0x17, "AMD Ryzen Threadripper 19", 27000), // 19{00,20,50}X
+    (0x17, "AMD Ryzen Threadripper 29", 27000), // 29{20,50,70,90}[W]X
+];
+
 /// Fabricante de la CPU, según el módulo que el driver aceptó.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Vendor {
@@ -77,6 +90,8 @@ impl Vendor {
 struct Session {
     device: OwnedHandle,
     vendor: Vendor,
+    /// Familia y nombre de la CPU (CPUID), para la corrección de Tctl en AMD.
+    cpu: Option<(u32, String)>,
 }
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
@@ -95,7 +110,7 @@ pub(crate) fn cpu_temperature() -> Result<Option<f32>> {
     };
     let result = match s.vendor {
         Vendor::Intel => intel(&s.device),
-        Vendor::Amd => amd(&s.device),
+        Vendor::Amd => amd(&s.device, s.cpu.as_ref()),
     };
     // Si el driver deja de responder (desinstalado, por ejemplo), la próxima vez se reabre.
     if result.is_err() {
@@ -110,9 +125,54 @@ fn intel(device: &OwnedHandle) -> Result<Option<f32>> {
     Ok(intel_celsius(target, status))
 }
 
-fn amd(device: &OwnedHandle) -> Result<Option<f32>> {
+fn amd(device: &OwnedHandle, cpu: Option<&(u32, String)>) -> Result<Option<f32>> {
     let raw = execute(device, "ioctl_read_smn", &[ZEN_REPORTED_TEMP_CTRL])?;
-    Ok(Some(amd_tctl(raw)))
+    let tctl = amd_tctl(raw);
+    Ok(Some(match cpu {
+        Some((family, brand)) => amd_tdie(*family, brand, tctl),
+        None => tctl,
+    }))
+}
+
+/// Tctl menos el desplazamiento de `TCTL_OFFSETS` si la familia coincide y el nombre contiene el
+/// modelo (`k10temp_probe` compara con `strstr`); si no, Tctl.
+fn amd_tdie(family: u32, brand: &str, tctl: f32) -> f32 {
+    TCTL_OFFSETS
+        .iter()
+        .find(|(f, model, _)| *f == family && brand.contains(model))
+        .map_or(tctl, |(_, _, millis)| tctl - *millis as f32 / 1000.0)
+}
+
+/// Familia (base, más la extendida si la base es 0xF) y nombre de la CPU por CPUID: hoja 1 y
+/// hojas 0x80000002–0x80000004 (AMD64 APM vol. 3 y manual de Intel, instrucción CPUID).
+#[cfg(target_arch = "x86_64")]
+fn cpu_identity() -> Option<(u32, String)> {
+    use std::arch::x86_64::__cpuid;
+    let eax = __cpuid(1).eax;
+    let base = (eax >> 8) & 0xf;
+    let family = if base == 0xf {
+        base + ((eax >> 20) & 0xff)
+    } else {
+        base
+    };
+    if __cpuid(0x8000_0000).eax < 0x8000_0004 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(48);
+    for leaf in 0x8000_0002..=0x8000_0004 {
+        let r = __cpuid(leaf);
+        for v in [r.eax, r.ebx, r.ecx, r.edx] {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    let brand = String::from_utf8_lossy(&bytes[..end]).trim().to_string();
+    Some((family, brand))
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn cpu_identity() -> Option<(u32, String)> {
+    None
 }
 
 /// TjMax menos la distancia a TjMax del paquete, si la lectura es válida (`coretemp`).
@@ -150,7 +210,12 @@ fn open() -> Result<Session> {
         // Sin driver o sin admin, el error es el mismo para los dos módulos.
         let device = open_device()?;
         if ioctl(&device, IOCTL_PIO_LOAD_BINARY, &blob, &mut []).is_ok() {
-            return Ok(Session { device, vendor });
+            let cpu = (vendor == Vendor::Amd).then(cpu_identity).flatten();
+            return Ok(Session {
+                device,
+                vendor,
+                cpu,
+            });
         }
     }
     Err(if any_module {
@@ -290,6 +355,48 @@ mod tests {
         assert_eq!(amd_tctl((480 << 21) | (1 << 19)), 11.0);
         // Con los bits 16–17 a 3.
         assert_eq!(amd_tctl((480 << 21) | (3 << 16)), 11.0);
+    }
+
+    #[test]
+    fn amd_tdie_subtracts_the_k10temp_offset_for_listed_models() {
+        assert_eq!(
+            amd_tdie(0x17, "AMD Ryzen 7 1800X Eight-Core Processor", 80.0),
+            60.0
+        );
+        assert_eq!(
+            amd_tdie(0x17, "AMD Ryzen 7 2700X Eight-Core Processor", 80.0),
+            70.0
+        );
+        assert_eq!(
+            amd_tdie(
+                0x17,
+                "AMD Ryzen Threadripper 2990WX 32-Core Processor",
+                80.0
+            ),
+            53.0
+        );
+        // Otro modelo, u otra familia con el mismo nombre: Tctl tal cual.
+        assert_eq!(
+            amd_tdie(0x19, "AMD Ryzen 7 5800X 8-Core Processor", 80.0),
+            80.0
+        );
+        assert_eq!(
+            amd_tdie(0x19, "AMD Ryzen 7 1800X Eight-Core Processor", 80.0),
+            80.0
+        );
+        // 2700 sin X no está en la tabla.
+        assert_eq!(
+            amd_tdie(0x17, "AMD Ryzen 7 2700 Eight-Core Processor", 80.0),
+            80.0
+        );
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn cpu_identity_reads_a_family_and_a_name() {
+        let (family, brand) = cpu_identity().unwrap();
+        assert!(family >= 6, "familia {family:#x}");
+        assert!(!brand.is_empty());
     }
 
     /// En este equipo: sin el driver, `NotFound`; sin admin, `AccessDenied`; si no, una lectura.
