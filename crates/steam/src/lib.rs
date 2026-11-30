@@ -1,6 +1,6 @@
 //! Localiza Steam, parsea VDF/ACF y detecta el `appid` en ejecución.
 //!
-//! - [`locate`]: la carpeta de Steam del equipo (Windows y Linux; macOS, PLAN §6).
+//! - [`locate`]: la carpeta de Steam del equipo (Windows, Linux y macOS).
 //! - [`installed_apps`]: los juegos de todas las bibliotecas, leídos de
 //!   `steamapps/libraryfolders.vdf` y de cada `steamapps/appmanifest_<appid>.acf`.
 //! - [`detect`]: el juego en marcha (`RunningAppID` o el proceso en primer plano) y
@@ -76,8 +76,30 @@ pub fn locate() -> Result<Option<PathBuf>> {
     // En Linux, buscarla no puede fallar: es la primera de sus rutas con `steamapps`.
     #[cfg(target_os = "linux")]
     return Ok(framerush_platform::steam_root());
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    return Ok(std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .and_then(|home| macos_root(Path::new(&home))));
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     Ok(None)
+}
+
+/// Carpeta de Steam en macOS: `~/Library/Application Support/Steam`, si tiene `steamapps`.
+///
+/// Fuente (Valve, «Removing and Reinstalling Steam on a Mac»): la carpeta de Steam es
+/// `Library/Application Support/Steam` dentro de la Biblioteca del usuario (Ir > Biblioteca con
+/// Opción), y su `SteamApps` guarda las descargas de los juegos.
+/// <https://help.steampowered.com/en/faqs/view/30EB-87BF-531F-512D>
+///
+/// Como en Linux, solo cuenta si tiene `steamapps`. El volumen de arranque de macOS no distingue
+/// mayúsculas por defecto, así que `steamapps` y `SteamApps` son la misma carpeta.
+#[cfg(any(target_os = "macos", test))]
+fn macos_root(home: &Path) -> Option<PathBuf> {
+    let dir = home
+        .join("Library")
+        .join("Application Support")
+        .join("Steam");
+    dir.join("steamapps").is_dir().then_some(dir)
 }
 
 /// Carpetas de las bibliotecas según `steamapps/libraryfolders.vdf`. Sin ese archivo, la
@@ -214,6 +236,22 @@ mod tests {
         );
         assert_eq!(found.errors.len(), 1, "{:?}", found.errors);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn macos_root_is_in_the_user_library_and_needs_steamapps() {
+        let home = std::env::temp_dir().join(format!("framerush-steam-mac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let steam = home
+            .join("Library")
+            .join("Application Support")
+            .join("Steam");
+        std::fs::create_dir_all(&steam).unwrap();
+        // Sin `steamapps` no hay biblioteca que leer.
+        assert_eq!(macos_root(&home), None);
+        std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+        assert_eq!(macos_root(&home), Some(steam));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
