@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "publisher": "brodriro",
+    "homepage": "https://github.com/brodriro/FrameRush",
+    "shortDescription": "Sube los FPS limitando procesos de fondo mientras juegas.",
+    "externalBin": ["binaries/framerush", "binaries/framerush-helper"],
+    "linux": {
+      "deb": {
+        "recommends": ["pkexec | policykit-1"]
+      }
+    }
+  }
+}

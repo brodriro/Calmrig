@@ -15,7 +15,7 @@ apps/gui/node_modules/
 apps/gui/dist/
 apps/gui/src-tauri/target/
 apps/gui/src-tauri/gen/
-# Sidecars que copia scripts/package-windows.ps1
+# Sidecars que copian scripts/package-windows.ps1 y scripts/package-linux.sh
 apps/gui/src-tauri/binaries/
 
 # Sesiones/logs locales
