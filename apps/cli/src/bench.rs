@@ -68,6 +68,33 @@ pub(super) struct BenchArgs {
     /// demás (más FPS y muchos más tirones en las pruebas con CS2).
     #[arg(long)]
     no_warmup_run: bool,
+    /// B = el equipo sin cambios + solo estos ajustes (ids separados por comas), en vez del plan
+    /// entero del nivel: `custom-power-plan`, `cpu-boost-off` (con `custom-power-plan`),
+    /// `cstates-off` (extremo, con `custom-power-plan`), `power-plan`, `refresh-rate-max`,
+    /// `game-priority`, `cpu-affinity` (con `game-priority` y `--affinity`),
+    /// `defender-exclusions` (con `--defender-exclusions`), ajustes del sistema
+    /// (`game-dvr-off`…), reglas (`onedrive`, `sysmain`…) y los grupos `processes` y `services`
+    /// (las filas de procesos o de servicios que marca el nivel). Lo que se lee al arrancar el
+    /// juego (`fps-cap`, `gpu-preference`…) se rechaza: bench no lo relanza.
+    #[arg(long, value_delimiter = ',', value_name = "ID[,ID…]", conflicts_with_all = ["include", "exclude"])]
+    only: Vec<String>,
+}
+
+impl BenchArgs {
+    /// `--only`, o `None` si B es el plan entero.
+    fn only(&self) -> Option<&[String]> {
+        (!self.only.is_empty()).then_some(self.only.as_slice())
+    }
+}
+
+/// Lo que es B en el encabezado y la tabla: «solo a, b · nivel x» o el nivel entero.
+fn b_label(only: &[String], level: Level) -> String {
+    if only.is_empty() {
+        return format!("nivel {level}");
+    }
+    let mut ids = only.to_vec();
+    ids.dedup();
+    format!("solo {} · nivel {level}", ids.join(", "))
 }
 
 /// `F9` → 9. Solo F1 a F11: F12 la reserva el depurador de Windows.
@@ -430,13 +457,13 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
         bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
     }
     let per_step = args.warmup + u64::from(args.seconds);
+    let b = b_label(&args.only, args.apply.level);
     println!(
-        "Prueba A/B en {} (PID {}): {} rondas de A (sin cambios) y B (nivel {}), {} s de espera \
+        "Prueba A/B en {} (PID {}): {} rondas de A (sin cambios) y B ({b}), {} s de espera \
          y {} s de captura cada una{} (unos {} min). El juego no se relanza.",
         game.name,
         game.target.pid,
         args.rounds,
-        args.apply.level,
         args.warmup,
         args.seconds,
         if args.no_warmup_run {
@@ -453,8 +480,8 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
         );
     }
     if !args.apply.yes {
-        println!("Sin --yes no se aplica ni se mide. Plan de B:\n");
-        apply_with(&args.apply, None, false, |_| {
+        println!("Sin --yes no se aplica ni se mide. Plan de B ({b}):\n");
+        apply_with(&args.apply, None, args.only(), false, |_| {
             bail!("sin --yes no se aplica")
         })?;
         return Ok(());
@@ -497,7 +524,7 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
     });
     println!("\nRestaurando el equipo…");
     let restored = session.run(Op::Revert).map(|r| print_report(&r));
-    print_summary(&captures, args.apply.level);
+    print_summary(&captures, &b);
     outcome(result, restored)
 }
 
@@ -562,7 +589,7 @@ Pasada de calentamiento (sin cambios, no cuenta)"
             println!(
                 "\nRonda {round}/{} · {}",
                 args.rounds,
-                side_name(side, args.apply.level)
+                side_name(side, &b_label(&args.only, args.apply.level))
             );
             match side {
                 Side::A => {
@@ -573,7 +600,7 @@ Pasada de calentamiento (sin cambios, no cuenta)"
                     }
                 }
                 Side::B => {
-                    apply_with(&args.apply, None, false, |op| session.run(op))?
+                    apply_with(&args.apply, None, args.only(), false, |op| session.run(op))?
                         .context("B no aplica nada: no hay nada que comparar")?;
                 }
             }
@@ -629,10 +656,10 @@ fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<
     )
 }
 
-fn side_name(side: Side, level: Level) -> String {
+fn side_name(side: Side, b: &str) -> String {
     match side {
         Side::A => "A (sin cambios)".to_owned(),
-        Side::B => format!("B (nivel {level})"),
+        Side::B => format!("B ({b})"),
     }
 }
 
@@ -663,7 +690,7 @@ fn metric(v: &[Capture], f: impl Fn(&Capture) -> Option<f64>) -> Option<Vec<f64>
 }
 
 /// Tabla final: cada métrica con media ± sd de cada lado, Δ y veredicto.
-fn print_summary(captures: &Captures, level: Level) {
+fn print_summary(captures: &Captures, b: &str) {
     type Pick = fn(&Capture) -> Option<f64>;
     // (etiqueta, más es mejor, valor)
     let rows: [(&str, bool, Pick); 8] = [
@@ -679,7 +706,7 @@ fn print_summary(captures: &Captures, level: Level) {
     ];
     println!(
         "
-Resultado ({} capturas A, {} B; B = nivel {level})",
+Resultado ({} capturas A, {} B; B = {b})",
         captures.a.len(),
         captures.b.len()
     );
@@ -749,6 +776,20 @@ mod tests {
         for bad in ["F12", "F0", "9", "G9", "F"] {
             assert!(parse_function_key(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_header_and_the_table_say_what_b_is() {
+        assert_eq!(b_label(&[], Level::Agresivo), "nivel agresivo");
+        let only = vec!["custom-power-plan".to_owned(), "cpu-boost-off".to_owned()];
+        assert_eq!(
+            b_label(&only, Level::Agresivo),
+            "solo custom-power-plan, cpu-boost-off · nivel agresivo"
+        );
+        assert_eq!(
+            side_name(Side::B, &b_label(&only, Level::Agresivo)),
+            "B (solo custom-power-plan, cpu-boost-off · nivel agresivo)"
+        );
     }
 
     #[test]

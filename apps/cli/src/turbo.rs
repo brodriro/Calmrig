@@ -89,7 +89,7 @@ pub(super) fn turbo(args: &TurboArgs) -> Result<()> {
              congelando en vez de cerrar y lo deshace al salir del juego.\n",
             game.name, game.appid
         );
-        apply_with(&args.apply, Some(&opts), false, |_| {
+        apply_with(&args.apply, Some(&opts), None, false, |_| {
             bail!("sin --yes no se aplica")
         })?;
         return Ok(());
@@ -106,7 +106,7 @@ pub(super) fn turbo(args: &TurboArgs) -> Result<()> {
     }
 
     let mut platform: Option<Native> = None;
-    let applied = apply_with(&args.apply, Some(&opts), false, |op| {
+    let applied = apply_with(&args.apply, Some(&opts), None, false, |op| {
         let p = platform_for(&op)?;
         let report = run_on(&p, op);
         platform = Some(p);
