@@ -1,8 +1,8 @@
 //! Avisos de cambio de hardware en macOS (PLAN.md Iteración 6.1).
 //!
-//! Un hilo compara cada segundo los monitores (id y modo actual) y las fuentes de alimentación
-//! (tipo, de dónde toman la corriente y carga), como el temporizador de Windows y el sondeo de
-//! modos de Linux:
+//! Un hilo compara cada segundo los monitores (id y modo actual), las fuentes de alimentación
+//! (tipo, de dónde toman la corriente y carga) y los dispositivos USB y PCI, como el
+//! temporizador de Windows y el sondeo de modos de Linux:
 //! - Monitores ([`HardwareChange::Display`]): `CGGetActiveDisplayList` y
 //!   `CGDisplayCopyDisplayMode` (ver [`super::display`]). No se usa
 //!   `CGDisplayRegisterReconfigurationCallback` porque, según `CGDisplayReconfigurationCallBack`
@@ -11,10 +11,10 @@
 //!   event-processing thread», y este hilo no lo es.
 //! - Alimentación ([`HardwareChange::Power`]): `IOPSCopyPowerSourcesList` (ver
 //!   [`super::inventory`]).
-//!
-//! [`HardwareChange::Devices`] (conectar o quitar otros dispositivos) aún no se avisa.
+//! - Dispositivos ([`HardwareChange::Devices`]): ids del registro de IOKit de cada
+//!   `IOUSBHostDevice` e `IOPCIDevice` (ver [`super::devices`], que explica por qué se sondea).
 
-use super::{display, inventory};
+use super::{devices, display, inventory};
 use crate::{HardwareChange, Mode, Result};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +49,7 @@ pub fn watch_hardware(
     let thread = std::thread::spawn(move || {
         let mut last_displays = displays();
         let mut last_power = inventory::power_sources();
+        let mut last_devices = devices::devices();
         while !flag.load(Ordering::Relaxed) {
             std::thread::sleep(POLL);
             let now = displays();
@@ -60,6 +61,11 @@ pub fn watch_hardware(
             if now != last_power {
                 last_power = now;
                 on_change(HardwareChange::Power);
+            }
+            let now = devices::devices();
+            if now != last_devices {
+                last_devices = now;
+                on_change(HardwareChange::Devices);
             }
         }
     });

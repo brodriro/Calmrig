@@ -1,6 +1,7 @@
 //! Implementaciones para macOS.
 
 mod cf;
+mod devices;
 mod display;
 mod hardware;
 mod inventory;
