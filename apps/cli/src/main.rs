@@ -5,7 +5,8 @@
 //! sesión. Todo cambio pasa por el journal `session.json` de la carpeta de datos del SO; la variable
 //! `FRAMERUSH_DATA_DIR` cambia esa carpeta (tests). `power` lista los planes de energía y `power
 //! set` activa uno como un apply más (journal, `undo`). Desde Agresivo, `apply` duplica el plan
-//! del nivel como «FrameRush Max» (`custom-power-plan`; `--exclude` lo quita) y sube cada
+//! del nivel como «FrameRush Max» (`custom-power-plan`; `--exclude` lo quita, y
+//! `--include cpu-boost-off` le desactiva el turbo de la CPU para bajar la temperatura) y sube cada
 //! monitor a su máxima frecuencia (`refresh-rate-max`). `sensors` llega
 //! en M2.
 //! `turbo` (solo Windows) lanza el juego de Steam, congela el fondo y lo deshace al salir.
@@ -1021,6 +1022,9 @@ const CUSTOM_POWER_PLAN: &str = "custom-power-plan";
 /// Id de design/SETTINGS.md de los C-states desactivados (dentro del plan propio).
 const CSTATES_OFF: &str = "cstates-off";
 
+/// Id de design/SETTINGS.md del turbo de la CPU desactivado (dentro del plan propio, opt-in).
+const CPU_BOOST_OFF: &str = "cpu-boost-off";
+
 /// Id de design/SETTINGS.md del refresco al máximo.
 const REFRESH_RATE_MAX: &str = "refresh-rate-max";
 
@@ -1063,20 +1067,30 @@ struct LevelPower {
     custom_checked: bool,
     /// `cstates-off`: `Some` si se ofrece (Extremo con el plan propio marcado) y si está marcado.
     cstates_off: Option<bool>,
+    /// `cpu-boost-off`: `Some` si se ofrece (el plan propio marcado) y si está marcado. Opt-in
+    /// en todos los niveles: solo lo marca `--include cpu-boost-off`.
+    cpu_boost_off: Option<bool>,
 }
 
 /// `--exclude power-plan` quita los dos (no hay base); `--exclude custom-power-plan` deja solo
 /// el plan del nivel.
-fn level_power(level: Level, device: &DeviceProfile, exclude: &[String]) -> LevelPower {
+fn level_power(
+    level: Level,
+    device: &DeviceProfile,
+    include: &[String],
+    exclude: &[String],
+) -> LevelPower {
     let excluded = |id: &str| exclude.iter().any(|e| e == id);
     if excluded(POWER_PLAN) {
         return LevelPower::default();
     }
     let custom_base = defaults::custom_power_plan_base(level, device).cloned();
     let custom_checked = custom_base.is_some() && !excluded(CUSTOM_POWER_PLAN);
+    let included = include.iter().any(|id| id == CPU_BOOST_OFF);
     LevelPower {
         plan: defaults::power_plan_for(level, device).cloned(),
         cstates_off: (custom_checked && level == Level::Extremo).then(|| !excluded(CSTATES_OFF)),
+        cpu_boost_off: custom_checked.then(|| included && !excluded(CPU_BOOST_OFF)),
         custom_checked,
         custom_base,
     }
@@ -1108,6 +1122,12 @@ fn print_power(power: &LevelPower, device: &DeviceProfile) {
             let mark = if checked { "x" } else { " " };
             println!(
                 "[{mark}] {CSTATES_OFF:<32} sesión · dentro de «{CUSTOM_POWER_PLAN_NAME}» (más calor; vigila la temperatura)"
+            );
+        }
+        if let Some(checked) = power.cpu_boost_off {
+            let mark = if checked { "x" } else { " " };
+            println!(
+                "[{mark}] {CPU_BOOST_OFF:<32} sesión · dentro de «{CUSTOM_POWER_PLAN_NAME}» (CA y CC; menos calor y menos rendimiento)"
             );
         }
     }
@@ -1348,7 +1368,7 @@ fn show_plan(level: Level, admin: bool, args: &GameArgs) -> Result<()> {
     print_adapter(adapter.as_ref(), args);
     print_defender(&defender, admin);
     print_refresh(level, &device, &level_refresh(level, &device, &[]));
-    print_power(&level_power(level, &device, &[]), &device);
+    print_power(&level_power(level, &device, &[], &[]), &device);
     let checked: Vec<&PlanItem> = plan.checked().collect();
     print_plan(&plan, &checked, &plan.tweaks, &plan.memory, &device);
     Ok(())
@@ -1532,7 +1552,12 @@ fn apply_with(
     if args.include.iter().any(|id| id == REFRESH_RATE_MAX) {
         bail!("`{REFRESH_RATE_MAX}` lo marca el nivel (agresivo o extremo, solo Windows)");
     }
-    let power = level_power(level, &device, &args.exclude);
+    let power = level_power(level, &device, &args.include, &args.exclude);
+    if args.include.iter().any(|id| id == CPU_BOOST_OFF) && power.cpu_boost_off != Some(true) {
+        bail!(
+            "`{CPU_BOOST_OFF}` va dentro de `{CUSTOM_POWER_PLAN}` (agresivo o extremo, solo Windows)"
+        );
+    }
     let refresh = level_refresh(level, &device, &args.exclude);
     let others = |ids: &[String]| -> Vec<String> {
         ids.iter()
@@ -1542,6 +1567,7 @@ fn apply_with(
                     POWER_PLAN,
                     CUSTOM_POWER_PLAN,
                     CSTATES_OFF,
+                    CPU_BOOST_OFF,
                     REFRESH_RATE_MAX,
                 ]
                 .contains(&id.as_str())
@@ -1617,6 +1643,7 @@ fn apply_with(
         memory,
         custom_power_plan: power.custom_base.filter(|_| power.custom_checked),
         cstates_off: power.cstates_off == Some(true),
+        cpu_boost_off: power.cpu_boost_off == Some(true),
         refresh_rates: refresh,
         power_plan: power.plan,
         items: checked,
