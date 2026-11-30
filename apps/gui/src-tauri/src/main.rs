@@ -85,12 +85,12 @@ fn start(
 }
 
 /// Espera sin avisos nuevos antes de releer el equipo: conectar un dispositivo manda varios.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 const HARDWARE_SETTLE: Duration = Duration::from_millis(1500);
 
 /// Vigila los cambios de hardware y emite `device-changed` con lo que cambió (`display`,
 /// `power`, `devices`) cuando paran los avisos. La vigilancia dura lo que el valor devuelto.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn watch_hardware(app: &AppHandle) -> Option<framerush_platform::HardwareWatch> {
     use framerush_platform::HardwareChange;
     let (tx, rx) = mpsc::channel::<HardwareChange>();
@@ -125,9 +125,8 @@ fn watch_hardware(app: &AppHandle) -> Option<framerush_platform::HardwareWatch> 
 }
 
 /// Mantiene viva la vigilancia de hardware mientras dure la app.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 struct HardwareWatch(#[allow(dead_code)] Option<framerush_platform::HardwareWatch>);
-// En macOS todavía no hay avisos de hardware.
 
 /// Cada cuánto mira el watchdog si el juego sigue en marcha.
 const WATCH_INTERVAL: Duration = Duration::from_secs(2);
@@ -764,7 +763,7 @@ fn main() -> anyhow::Result<()> {
             app.manage(launch::Launch::default());
             launch::spawn(app.handle().clone());
             overlay::tray(app)?;
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             app.manage(HardwareWatch(watch_hardware(app.handle())));
             Ok(())
         })
