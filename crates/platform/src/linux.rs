@@ -2,6 +2,7 @@
 
 mod dbus;
 mod drm;
+mod frames;
 mod gamemode;
 mod hardware;
 mod helper;
