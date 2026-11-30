@@ -69,8 +69,8 @@ impl DisplayControl for MacosPlatform {
         display::displays()
     }
 
-    fn set_refresh_rate(&self, _id: &str, _hz: u32) -> Result<()> {
-        Err(PlatformError::Unsupported("frecuencia de refresco"))
+    fn set_refresh_rate(&self, id: &str, hz: u32) -> Result<()> {
+        display::set_refresh_rate(id, hz)
     }
 }
 
@@ -137,5 +137,18 @@ mod tests {
             );
         }
         assert!(m.power_plans().unwrap().is_empty());
+    }
+
+    /// Volver a poner la frecuencia actual no cambia nada; una que no existe o una pantalla
+    /// que no existe dan error, como en Windows y en el mock.
+    #[test]
+    fn setting_the_current_rate_works_and_unknown_rates_are_refused() {
+        let m = MacosPlatform::new();
+        for d in m.displays().unwrap_or_default() {
+            m.set_refresh_rate(&d.id, d.current.hz).unwrap();
+            assert!(m.set_refresh_rate(&d.id, 1).is_err());
+        }
+        assert!(m.set_refresh_rate("no-existe", 60).is_err());
+        assert!(m.set_refresh_rate(&u32::MAX.to_string(), 60).is_err());
     }
 }

@@ -95,6 +95,26 @@ pub(crate) fn modes(listed: impl IntoIterator<Item = Mode>, current: Mode) -> Ve
     out
 }
 
+/// Un `CGDisplayMode`: tamaño en píxeles y Hz ([`Mode`]) y tamaño en puntos
+/// (`CGDisplayModeGetWidth`/`GetHeight`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CgMode {
+    pub mode: Mode,
+    pub points: (usize, usize),
+}
+
+/// Posición del primer modo de `listed` con la resolución de `current` y `hz`. La resolución
+/// tiene que coincidir en píxeles y en puntos: un modo HiDPI y uno normal pueden tener los
+/// mismos píxeles y verse a distinta escala, y aquí solo se cambia la frecuencia.
+pub(crate) fn same_resolution_at(listed: &[CgMode], current: CgMode, hz: u32) -> Option<usize> {
+    listed.iter().position(|m| {
+        m.mode.width == current.mode.width
+            && m.mode.height == current.mode.height
+            && m.points == current.points
+            && m.mode.hz == hz
+    })
+}
+
 /// Batería a partir de las fuentes de `IOPSCopyPowerSourcesList`: `(Type, Power Source State)`.
 /// `None` si no hay batería interna o ninguna dice de dónde toma la corriente.
 pub(crate) fn battery(sources: &[(Option<String>, Option<String>)]) -> Option<Battery> {
@@ -234,6 +254,25 @@ mod tests {
             modes([m(1280, 720, 60)], m(2880, 1800, 120)),
             [m(1280, 720, 60), m(2880, 1800, 120)]
         );
+    }
+
+    #[test]
+    fn the_rate_is_changed_only_at_the_same_resolution_and_scale() {
+        let m = |width, height, hz, points| CgMode {
+            mode: Mode { width, height, hz },
+            points,
+        };
+        let current = m(2880, 1800, 60, (1440, 900));
+        let listed = [
+            m(2880, 1800, 120, (2880, 1800)), // mismos píxeles, otra escala
+            m(1920, 1080, 120, (1920, 1080)),
+            m(2880, 1800, 60, (1440, 900)),
+            m(2880, 1800, 120, (1440, 900)),
+        ];
+        assert_eq!(same_resolution_at(&listed, current, 120), Some(3));
+        assert_eq!(same_resolution_at(&listed, current, 60), Some(2));
+        assert_eq!(same_resolution_at(&listed, current, 144), None);
+        assert_eq!(same_resolution_at(&[], current, 60), None);
     }
 
     #[test]

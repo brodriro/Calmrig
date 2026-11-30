@@ -13,15 +13,37 @@
 //!   `CGDisplayModeGetRefreshRate` (Hz; 0 si la pantalla no tiene barrido convencional) y
 //!   `CGDisplayModeIsUsableForDesktopGUI`.
 //!
-//! El id es el `CGDirectDisplayID` en decimal. Cambiar la frecuencia aún no está.
+//! - Cambio de frecuencia: `CGDisplayModeGetWidth`/`GetHeight` (tamaño en puntos, para no
+//!   cambiar la escala HiDPI) y la transacción `CGBeginDisplayConfiguration` +
+//!   `CGConfigureDisplayWithDisplayMode` (`options` «Reserved for future expansion. Pass NULL
+//!   for now») + `CGCompleteDisplayConfiguration`
+//!   (<https://developer.apple.com/documentation/coregraphics/cgcompletedisplayconfiguration(_:_:)>),
+//!   o `CGCancelDisplayConfiguration` si falla a medias. El alcance es
+//!   `kCGConfigureForSession` (<https://developer.apple.com/documentation/coregraphics/cgconfigureoption/forsession>):
+//!   «Changes persist for the lifetime of the current login session». No se usa
+//!   `CGDisplaySetDisplayMode` porque su modo «persists for the life of the calling program»
+//!   (<https://developer.apple.com/documentation/coregraphics/cgdisplaysetdisplaymode(_:_:_:)>):
+//!   la CLI acaba enseguida y el cambio se desharía solo; con el de sesión lo devuelve el
+//!   journal/watchdog (ajuste de sesión) o, como mucho, el cierre de sesión. No se usa
+//!   `kCGConfigurePermanently`, que sobreviviría a la sesión. El valor de la constante
+//!   (`kCGConfigureForSession = 1`) viene de `CGDisplayConfiguration.h` del SDK, porque la
+//!   documentación no lo da.
+//!
+//! El id es el `CGDirectDisplayID` en decimal.
 
 #![allow(unsafe_code)]
 
 use super::cf::{self, CFTypeRef, Owned};
-use crate::{Display, Mode, PlatformError, Result, apple};
+use crate::apple::{self, CgMode};
+use crate::{Display, Mode, PlatformError, Result};
+use std::ffi::c_void;
 
 type DisplayId = u32;
 type CgError = i32;
+type DisplayConfig = *mut c_void;
+
+/// `kCGConfigureForSession` (`CGConfigureOption`, `uint32_t`).
+const FOR_SESSION: u32 = 1;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -34,6 +56,17 @@ unsafe extern "C" {
     fn CGDisplayModeGetPixelHeight(mode: CFTypeRef) -> usize;
     fn CGDisplayModeGetRefreshRate(mode: CFTypeRef) -> f64;
     fn CGDisplayModeIsUsableForDesktopGUI(mode: CFTypeRef) -> bool;
+    fn CGDisplayModeGetWidth(mode: CFTypeRef) -> usize;
+    fn CGDisplayModeGetHeight(mode: CFTypeRef) -> usize;
+    fn CGBeginDisplayConfiguration(config: *mut DisplayConfig) -> CgError;
+    fn CGConfigureDisplayWithDisplayMode(
+        config: DisplayConfig,
+        display: DisplayId,
+        mode: CFTypeRef,
+        options: CFTypeRef,
+    ) -> CgError;
+    fn CGCompleteDisplayConfiguration(config: DisplayConfig, option: u32) -> CgError;
+    fn CGCancelDisplayConfiguration(config: DisplayConfig) -> CgError;
 }
 
 /// Monitores activos con su modo actual y los modos que admiten.
@@ -125,4 +158,87 @@ fn all_modes(id: DisplayId) -> Vec<Mode> {
         // SAFETY: igual.
         .map(|m| unsafe { mode(m) })
         .collect()
+}
+
+/// [`CgMode`] de un `CGDisplayMode`.
+///
+/// # Safety
+/// `m` es un `CGDisplayModeRef` vivo durante la llamada.
+unsafe fn cg_mode(m: CFTypeRef) -> CgMode {
+    // SAFETY: `m` es un modo vivo (contrato de la función).
+    unsafe {
+        CgMode {
+            mode: mode(m),
+            points: (CGDisplayModeGetWidth(m), CGDisplayModeGetHeight(m)),
+        }
+    }
+}
+
+/// Cambia solo la frecuencia de `id` a `hz`, con la misma resolución y escala, para la sesión
+/// (ver la cabecera del módulo).
+pub(super) fn set_refresh_rate(id: &str, hz: u32) -> Result<()> {
+    let not_found = || PlatformError::NotFound(format!("pantalla {id}"));
+    let display: DisplayId = id.parse().map_err(|_| not_found())?;
+    if !active()?.contains(&display) {
+        return Err(not_found());
+    }
+    // SAFETY: `CGDisplayCopyDisplayMode` acepta cualquier id y da nulo si no es válido; el
+    // modo es de copia (nuestro) y un `CGDisplayModeRef` es un objeto de Core Foundation, así
+    // que `CFRelease` lo suelta.
+    let current = unsafe { Owned::new(CGDisplayCopyDisplayMode(display)) }
+        .ok_or_else(|| PlatformError::Os(format!("no se pudo leer el modo actual de {id}")))?;
+    // SAFETY: `current` está vivo.
+    let current = unsafe { cg_mode(current.get()) };
+    if current.mode.hz == hz {
+        return Ok(());
+    }
+    // SAFETY: `options` nulo como pide la documentación; el array es nuestro (`Copy`).
+    let array = unsafe { Owned::new(CGDisplayCopyAllDisplayModes(display, std::ptr::null())) }
+        .ok_or_else(|| PlatformError::Os(format!("no se pudieron leer los modos de {id}")))?;
+    // SAFETY: `array` está vivo mientras se usan sus elementos, que son `CGDisplayModeRef`.
+    let items: Vec<CFTypeRef> = unsafe { cf::items(array.get()) }
+        .into_iter()
+        // SAFETY: cada `m` es un modo del array, vivo mientras lo esté `array`.
+        .filter(|&m| unsafe { CGDisplayModeIsUsableForDesktopGUI(m) })
+        .collect();
+    // SAFETY: igual.
+    let listed: Vec<CgMode> = items.iter().map(|&m| unsafe { cg_mode(m) }).collect();
+    let Mode { width, height, .. } = current.mode;
+    let target = apple::same_resolution_at(&listed, current, hz)
+        .and_then(|i| items.get(i).copied())
+        .ok_or_else(|| PlatformError::Os(format!("{id} no admite {width}x{height} a {hz} Hz")))?;
+    // SAFETY: `target` sigue vivo porque `array` no se suelta hasta el final de la función.
+    unsafe { configure(display, target) }
+        .map_err(|(what, err)| PlatformError::Os(format!("{id}: {what} devolvió {err}")))
+}
+
+/// Pone `mode` en `display` con una transacción de alcance de sesión.
+///
+/// # Safety
+/// `mode` es un `CGDisplayModeRef` vivo durante la llamada.
+unsafe fn configure(
+    display: DisplayId,
+    mode: CFTypeRef,
+) -> std::result::Result<(), (&'static str, CgError)> {
+    let mut config: DisplayConfig = std::ptr::null_mut();
+    // SAFETY: `config` es una variable local viva donde se escribe la transacción.
+    let err = unsafe { CGBeginDisplayConfiguration(&mut config) };
+    if err != 0 {
+        return Err(("CGBeginDisplayConfiguration", err));
+    }
+    // SAFETY: `config` es la transacción recién creada, `mode` un modo vivo (contrato de la
+    // función) y `options` nulo como pide la documentación.
+    let err = unsafe { CGConfigureDisplayWithDisplayMode(config, display, mode, std::ptr::null()) };
+    if err != 0 {
+        // SAFETY: `config` sigue siendo válida; la cancelación la suelta. Su error no cambia el
+        // resultado, que ya es un fallo.
+        unsafe { CGCancelDisplayConfiguration(config) };
+        return Err(("CGConfigureDisplayWithDisplayMode", err));
+    }
+    // SAFETY: `config` es válida; tras la llamada deja de serlo y no se vuelve a usar.
+    let err = unsafe { CGCompleteDisplayConfiguration(config, FOR_SESSION) };
+    if err != 0 {
+        return Err(("CGCompleteDisplayConfiguration", err));
+    }
+    Ok(())
 }
