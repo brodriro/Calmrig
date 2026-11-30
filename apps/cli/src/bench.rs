@@ -236,7 +236,9 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
     }
     if !args.apply.yes {
         println!("Sin --yes no se aplica ni se mide. Plan de B:\n");
-        apply_with(&args.apply, None, |_| bail!("sin --yes no se aplica"))?;
+        apply_with(&args.apply, None, false, |_| {
+            bail!("sin --yes no se aplica")
+        })?;
         return Ok(());
     }
     println!(
@@ -298,7 +300,7 @@ fn rounds(
                     }
                 }
                 Side::B => {
-                    apply_with(&args.apply, None, |op| session.run(op))?
+                    apply_with(&args.apply, None, false, |op| session.run(op))?
                         .context("B no aplica nada: no hay nada que comparar")?;
                 }
             }

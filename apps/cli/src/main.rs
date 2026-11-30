@@ -1469,7 +1469,7 @@ fn select<'a>(plan: &'a Plan, include: &[String], exclude: &[String]) -> Result<
 }
 
 fn apply(args: &ApplyArgs) -> Result<()> {
-    apply_with(args, None, run).map(drop)
+    apply_with(args, None, true, run).map(drop)
 }
 
 /// Turbo (It5.2, P6): en su `apply`, cerrar pasa a congelar y `keep-alive-list` puede venir de
@@ -1497,10 +1497,12 @@ fn freeze_instead_of_kill(mut item: PlanItem) -> PlanItem {
 }
 
 /// `apply` con `exec` como ejecutor del motor. Devuelve `None` si no aplicó nada (sin `--yes`
-/// o sin nada marcado).
+/// o sin nada marcado). `undo_hint` dice al final cómo deshacer lo aplicado; Turbo y bench no lo
+/// piden porque deshacen solos.
 fn apply_with(
     args: &ApplyArgs,
     turbo: Option<&TurboApply<'_>>,
+    undo_hint: bool,
     exec: impl FnOnce(Op<'_>) -> Result<Report>,
 ) -> Result<Option<Applied>> {
     notify_open_session();
@@ -1665,7 +1667,7 @@ fn apply_with(
     print_report(&report);
     // Lo que no deja estado (memoria) no abre sesión: entonces no hay nada que deshacer.
     let journal = FileStore::new(data_dir()?.join("session.json")).load()?;
-    if journal.is_open() && turbo.is_none() {
+    if undo_hint && journal.is_open() {
         println!(
             "Deshacer: `framerush undo` (último apply) o `framerush revert` (toda la sesión)."
         );
