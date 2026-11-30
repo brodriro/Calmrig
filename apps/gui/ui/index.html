@@ -56,7 +56,8 @@
    <summary><span data-l10n-id="turbo">Turbo</span> <span class="m" data-l10n-id="pausa-los-programas-de-fondo">pausa los programas de fondo mientras juegas</span></summary>
    <div class="body">
     <div class="row"><div><span data-l10n-id="no-pausar-nunca">No pausar nunca</span><small data-l10n-id="nombres-separados-por-comas-por">Nombres separados por comas · por defecto, las apps de voz detectadas</small></div><input type="text" value="" data-setting="keep-alive-list" aria-label="Programas que nunca se pausan" data-l10n-id="programas-que-nunca-se-pausan"></div>
-    <div class="row"><div><span data-l10n-id="buscar-programas-nuevos-cada">Buscar programas nuevos cada</span><small data-l10n-id="pausa-tambien-lo-que-se">Pausa también lo que se abra durante la partida</small></div><select data-setting="turbo-rescan"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">120 s</option></select></div>
+    <div class="row"><div><span data-l10n-id="buscar-programas-nuevos-cada">Buscar programas nuevos cada</span><small data-l10n-id="pausa-tambien-lo-que-se">Pausa también lo que se abra durante la partida</small></div><select data-setting="turbo-rescan"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">120 s</option></select>
+     <select data-setting="perf-rounds" aria-label="Rondas A/B" data-l10n-id="rondas-de-medicion"><option value="2">2 × A/B</option><option value="3" selected>3 × A/B</option><option value="5">5 × A/B</option></select></div>
     <div data-cap="win">
      <div class="row" data-min="agresivo"><div><span data-l10n-id="liberar-ram-de-los-programas">Liberar RAM de los programas de fondo</span><small data-l10n-id="les-retira-la-memoria-que">Les retira la memoria que no están usando · solo antes de abrir el juego · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="memory-trim"></div>
      <div class="row" data-min="agresivo"><div><span data-l10n-id="vaciar-la-memoria-en-espera">Vaciar la memoria en espera (standby)</span><small data-l10n-id="puede-reducir-los-tirones-desde">Solo antes de abrir el juego: con el juego en marcha provocó tirones · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="standby-purge"></div>
@@ -155,18 +156,20 @@
    <div class="body">
     <div class="row"><div class="seg" data-setting="perf-metric"><button data-m="fps">FPS</button><button class="on" data-m="frametime">Frametime</button><button data-m="low1">1% low</button></div>
      <select data-setting="perf-capture-window" aria-label="Periodo de medición" data-l10n-id="periodo-de-medicion"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">120 s</option></select>
+     <select data-setting="perf-rounds" aria-label="Rondas A/B" data-l10n-id="rondas-de-medicion"><option value="2">2 × A/B</option><option value="3" selected>3 × A/B</option><option value="5">5 × A/B</option></select>
      <button class="btn sm" data-setting="perf-measure" data-l10n-id="medir">Medir</button></div>
     <div class="note perfSess" role="alert" hidden><span data-l10n-id="perf-session-open">⚠ Ya hay cambios aplicados (por ejemplo, el perfil al abrir el juego): el «antes» no sería sin optimizar.</span>
      <button class="btn sm" data-setting="perf-restore-measure" data-l10n-id="restaurar-y-medir">Restaurar y medir</button>
      <button class="btn sm" data-setting="perf-cancel" data-l10n-id="cancelar">Cancelar</button></div>
-    <svg viewBox="0 0 396 60" style="width:100%;height:60px;display:block" preserveAspectRatio="none" aria-label="Antes y después" data-l10n-id="antes-y-despues">
+    <svg viewBox="0 0 396 60" style="width:100%;height:60px;display:block" preserveAspectRatio="none" aria-label="Última captura A y última B" data-l10n-id="antes-y-despues">
      <polyline id="perfBefore" fill="none" stroke="var(--tx3)" stroke-width="1.5"/>
      <polyline id="perfAfter" fill="none" stroke="var(--ok)" stroke-width="2"/>
     </svg>
     <div class="note"><span class="chartLbl">Frametime</span> · <span class="perfSum"></span></div>
     <div class="pst" hidden></div>
     <p class="note perfDiag" role="status" hidden></p>
-    <div class="note perfNoise" hidden data-l10n-id="perf-noise">Una sola pareja antes/después no es concluyente: el resultado varía entre partidas iguales. «framerush bench» en la línea de comandos repite la medición y compara.</div>
+    <p class="note perfCap" role="status" hidden></p>
+    <div class="note perfNoise" hidden data-l10n-id="perf-noise">A = equipo restaurado; B = lo marcado, aplicado.</div>
    </div>
   </details>
 

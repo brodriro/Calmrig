@@ -1,0 +1,15 @@
+FrameRush se distribuye con dos componentes de PawnIO (https://pawnio.eu), de namazso, para
+leer la temperatura de la CPU y los ventiladores de la placa en Windows. Ninguno se ha modificado.
+
+1. Instalador del driver PawnIO: pawnio\PawnIO_setup.exe, versión 2.2.0.
+   https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
+   Se redistribuye sin modificar, con permiso de su autor:
+   https://github.com/namazso/PawnIO.Setup/issues/13
+   Código fuente del driver (GPL-2.0 con excepción): https://github.com/namazso/PawnIO
+
+2. Módulos firmados: pawnio\IntelMSR.bin, pawnio\AMDFamily17.bin y pawnio\LpcIO.bin, de
+   PawnIO.Modules 0.2.12.
+   https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12
+   Licencia: GNU Lesser General Public License v2.1 o posterior (texto en pawnio\COPYING.txt).
+   Código fuente de esa versión: https://github.com/namazso/PawnIO.Modules/tree/0.2.12
+   (IntelMSR.p, AMDFamily17.p y LpcIO.p).

@@ -2,7 +2,8 @@
 //!
 //! Primero el `appid` que publica Steam: `RunningAppID` en Windows y `SteamAppId` en el entorno
 //! del juego en Linux. Si no hay, el proceso en primer plano cuando su exe está bajo la carpeta
-//! de un juego instalado (todos los SO).
+//! de un juego instalado (todos los SO). En macOS solo vale el primer plano: Valve no documenta
+//! ninguna forma de saber el `appid` en marcha.
 
 use crate::{App, Result};
 use framerush_platform::ProcessInfo;

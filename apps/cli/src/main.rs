@@ -10,8 +10,9 @@
 //! monitor a su máxima frecuencia (`refresh-rate-max`). `sensors` llega
 //! en M2.
 //! `turbo` (solo Windows) lanza el juego de Steam, congela el fondo y lo deshace al salir.
-//! `bench` (solo Windows) alterna capturas sin cambios (A) y con el plan de `apply` (B) en el
-//! juego abierto y da un veredicto según el ruido entre capturas.
+//! `bench` (solo Windows) alterna capturas sin cambios (A) y con el plan de `apply` (B; con
+//! `--only`, solo los ajustes indicados) en el juego abierto y da un veredicto según el ruido
+//! entre capturas.
 //!
 //! Lo que pide admin lo hace `framerush-helper` (junto al ejecutable), que se abre con UAC solo
 //! cuando hace falta: `apply --admin` con ajustes que lo piden, o `undo`/`revert` de cambios
@@ -29,6 +30,7 @@
 
 #[cfg(windows)]
 mod bench;
+mod only;
 #[cfg(any(windows, target_os = "linux"))]
 mod turbo;
 
@@ -115,7 +117,7 @@ enum Command {
     /// Procesos congelados por otro programa: todos sus hilos suspendidos y no los congeló
     /// FrameRush (p. ej. un script «Turbo» que se cerró sin reanudarlos). Con `--resume` los
     /// reanuda. En Linux y macOS son los parados por una señal (estado `T` o `SSTOP`) y
-    /// `--resume` aún no está.
+    /// `--resume` les manda `SIGCONT`.
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     Frozen {
         /// Reanudarlos.
@@ -127,8 +129,8 @@ enum Command {
     Steam,
     /// Mide los FPS de un juego con PresentMon (It3.1): FPS medio, 1 % low y frametime. Sin
     /// admin ni el grupo «Performance Log Users», abre el helper elevado (UAC). No toca el
-    /// sistema.
-    #[cfg(windows)]
+    /// sistema. En Linux lee el log CSV que MangoHud ya está escribiendo.
+    #[cfg(any(windows, target_os = "linux"))]
     Fps {
         /// PID o nombre del exe del juego.
         #[arg(long)]
@@ -138,8 +140,8 @@ enum Command {
         seconds: u32,
     },
     /// Prueba A/B en el juego abierto: alterna capturas sin cambios (A, tras restaurar) y con
-    /// el plan de `apply` (B, las mismas opciones) durante `--rounds` rondas y da, para el FPS
-    /// medio y el 1 % low, media ± desviación de cada lado, Δ y si es mejora, empeora o queda
+    /// el plan de `apply` (B, las mismas opciones; `--only` lo reduce a esos ajustes) durante
+    /// `--rounds` rondas y da, para el FPS medio y el 1 % low, media ± desviación de cada lado, Δ y si es mejora, empeora o queda
     /// dentro del ruido. Necesita `--game` y no arranca con una sesión abierta. Sin `--yes`
     /// solo muestra lo que haría.
     #[cfg(windows)]
@@ -341,7 +343,7 @@ fn run_command(command: Command) -> Result<()> {
             Some(PowerCommand::Set { id, yes }) => power_set(&id, yes),
         },
         Command::Steam => steam(),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Command::Fps { game, seconds } => fps(&game, seconds),
         #[cfg(windows)]
         Command::Bench(args) => bench::bench(&args),
@@ -378,35 +380,16 @@ fn system_path(remove: bool) -> Result<()> {
     Ok(())
 }
 
-/// `framerush fps`: mide el juego con PresentMon; si la sesión ETW da acceso denegado, repite la
-/// medición en el helper elevado.
-#[cfg(windows)]
+/// `framerush fps`: mide el juego (PresentMon en Windows, el log de MangoHud en Linux) y muestra
+/// las métricas.
+#[cfg(any(windows, target_os = "linux"))]
 fn fps(query: &str, seconds: u32) -> Result<()> {
-    use framerush_platform::{PlatformError, WindowsPlatform};
-
     let processes = scan_processes().context("no se pudo listar los procesos")?;
     let game = find_game(&processes, query)?;
-    let platform = WindowsPlatform::new();
-    if !platform.frame_capture_available() {
-        bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
-    }
-    println!(
-        "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
-        game.name, game.target.pid
-    );
-    let frames = match platform.capture_frames(&game.target, seconds) {
-        Err(PlatformError::AccessDenied(_)) => {
-            println!("PresentMon pide admin: se abre el helper elevado (UAC) y se mide otra vez.");
-            let helper = framerush_platform::Helper::launch(&helper_exe()?)
-                .context("no se pudo abrir el helper")?;
-            WindowsPlatform::with_helper(helper).capture_frames(&game.target, seconds)
-        }
-        other => other,
-    }
-    .context("la medición falló")?;
+    let (frames, source) = capture_frames(&game, seconds)?;
     let Some(stats) = framerush_core::sample_stats(&frames) else {
         bail!(
-            "PresentMon no registró ningún fotograma de {} en {seconds} s",
+            "{source} no registró ningún fotograma de {} en {seconds} s",
             game.name
         );
     };
@@ -446,8 +429,54 @@ fn fps(query: &str, seconds: u32) -> Result<()> {
     Ok(())
 }
 
-/// Sugerencia de `fps-cap` tras `framerush fps`: es una hipótesis y no se aplica sola.
+/// Fotogramas del juego con PresentMon; si la sesión ETW da acceso denegado, repite la medición
+/// en el helper elevado.
 #[cfg(windows)]
+fn capture_frames(
+    game: &ProcessInfo,
+    seconds: u32,
+) -> Result<(Vec<framerush_platform::FrameSample>, &'static str)> {
+    use framerush_platform::{PlatformError, WindowsPlatform};
+
+    let platform = WindowsPlatform::new();
+    if !platform.frame_capture_available() {
+        bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
+    }
+    println!(
+        "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
+        game.name, game.target.pid
+    );
+    let frames = match platform.capture_frames(&game.target, seconds) {
+        Err(PlatformError::AccessDenied(_)) => {
+            println!("PresentMon pide admin: se abre el helper elevado (UAC) y se mide otra vez.");
+            let helper = framerush_platform::Helper::launch(&helper_exe()?)
+                .context("no se pudo abrir el helper")?;
+            WindowsPlatform::with_helper(helper).capture_frames(&game.target, seconds)
+        }
+        other => other,
+    }
+    .context("la medición falló")?;
+    Ok((frames, "PresentMon"))
+}
+
+/// Fotogramas del juego según el log que MangoHud ya está escribiendo.
+#[cfg(target_os = "linux")]
+fn capture_frames(
+    game: &ProcessInfo,
+    seconds: u32,
+) -> Result<(Vec<framerush_platform::FrameSample>, &'static str)> {
+    println!(
+        "Midiendo {} (PID {}) durante {seconds} s con el log de MangoHud…",
+        game.name, game.target.pid
+    );
+    let frames = framerush_platform::LinuxPlatform::new()
+        .capture_frames(&game.target, seconds)
+        .context("la medición falló")?;
+    Ok((frames, "MangoHud"))
+}
+
+/// Sugerencia de `fps-cap` tras `framerush fps`: es una hipótesis y no se aplica sola.
+#[cfg(any(windows, target_os = "linux"))]
 fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core::NoFpsCap>) {
     use framerush_core::{CapBasis, NoFpsCap};
 
@@ -475,10 +504,27 @@ fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core
     println!(
         "                 Hipótesis sin medir: con la CPU limitando, un tope algo por debajo de lo \
          que el equipo sostiene podría bajar su temperatura y estabilizar el 1 % low. No se \
-         aplica sola: pruébalo con framerush bench (p. ej. `framerush bench --game <exe> \
-         --appid <id> --fps-cap {}` si el juego tiene adaptador).",
-        s.cap
+         aplica sola: {}.",
+        try_fps_cap(s.cap)
     );
+}
+
+/// Cómo probar el tope `cap` con lo que hay en este SO.
+#[cfg(windows)]
+fn try_fps_cap(cap: u32) -> String {
+    format!(
+        "pruébalo con framerush bench (p. ej. `framerush bench --game <exe> --appid <id> \
+         --fps-cap {cap}` si el juego tiene adaptador)"
+    )
+}
+
+/// Cómo probar el tope `cap` con lo que hay en este SO: `framerush bench` es solo de Windows.
+#[cfg(target_os = "linux")]
+fn try_fps_cap(cap: u32) -> String {
+    format!(
+        "pruébalo midiendo con `framerush fps` antes y después de poner un tope de {cap} FPS \
+         en el juego, varias veces cada uno, y compara"
+    )
 }
 
 /// `framerush frozen`: lista los congelados por otro programa y, con `resume`, los reanuda.
@@ -1469,7 +1515,7 @@ fn select<'a>(plan: &'a Plan, include: &[String], exclude: &[String]) -> Result<
 }
 
 fn apply(args: &ApplyArgs) -> Result<()> {
-    apply_with(args, None, true, run).map(drop)
+    apply_with(args, None, None, true, run).map(drop)
 }
 
 /// Turbo (It5.2, P6): en su `apply`, cerrar pasa a congelar y `keep-alive-list` puede venir de
@@ -1498,10 +1544,12 @@ fn freeze_instead_of_kill(mut item: PlanItem) -> PlanItem {
 
 /// `apply` con `exec` como ejecutor del motor. Devuelve `None` si no aplicó nada (sin `--yes`
 /// o sin nada marcado). `undo_hint` dice al final cómo deshacer lo aplicado; Turbo y bench no lo
-/// piden porque deshacen solos.
+/// piden porque deshacen solos. `only` (`bench --only`) deja solo esos ajustes: todo lo demás
+/// del plan se excluye (ver [`only::pick`]).
 fn apply_with(
     args: &ApplyArgs,
     turbo: Option<&TurboApply<'_>>,
+    only: Option<&[String]>,
     undo_hint: bool,
     exec: impl FnOnce(Op<'_>) -> Result<Report>,
 ) -> Result<Option<Applied>> {
@@ -1511,9 +1559,35 @@ fn apply_with(
     let (plan, game, device) =
         build_plan(level, args.admin, args.game.game.as_deref(), keep_alive)?;
     require_game(&args.game, game.as_ref())?;
+    let picked = match only {
+        Some(ids) => {
+            let base = level_power(level, &device, &[], &[]);
+            let offered = only::Offered {
+                level_plan: base.plan.is_some(),
+                custom_plan: base.custom_base.is_some(),
+                cstates: base.cstates_off.is_some(),
+                refresh: !level_refresh(level, &device, &[]).is_empty(),
+            };
+            let flags = only::Flags {
+                affinity: args.game.affinity.is_some(),
+                defender: args.game.defender_exclusions,
+                fso_off: args.game.fso_off,
+                adapter: args.game.wants_adapter(),
+            };
+            Some(only::pick(ids, &plan, offered, flags)?)
+        }
+        None => None,
+    };
+    let (include, exclude) = match &picked {
+        Some(p) => (&p.include, &p.exclude),
+        None => (&args.include, &args.exclude),
+    };
+    // Con `--only` el juego solo recibe su prioridad si `game-priority` está en la lista, y los
+    // ajustes del exe (que bench no puede medir) no se aplican.
+    let boost_game = picked.as_ref().is_none_or(|p| p.game_priority);
     let affinity = game_affinity(&args.game, &plan, &device)?;
-    let gpu = gpu_mark(&args.game, &device, game.is_some());
-    let gamemode = gamemode_mark(&args.game, game.is_some());
+    let gpu = gpu_mark(&args.game, &device, game.is_some()).filter(|_| picked.is_none());
+    let gamemode = gamemode_mark(&args.game, game.is_some()).filter(|_| picked.is_none());
     // En Turbo, `--appid` elige el juego aunque no se toque su config.
     let adapter = if turbo.is_some() && !args.game.wants_adapter() {
         None
@@ -1529,11 +1603,11 @@ fn apply_with(
         args.admin,
         &args.game,
         game.is_some(),
-        &args.exclude,
+        exclude,
         &device,
     );
-    windows_only_game_args(args.game.fso_off, &args.include, &device)?;
-    if args.include.iter().any(|id| id == PERSISTENT_PRIORITY) {
+    windows_only_game_args(args.game.fso_off, include, &device)?;
+    if include.iter().any(|id| id == PERSISTENT_PRIORITY) {
         match persistent {
             None => bail!(
                 "`{PERSISTENT_PRIORITY}` necesita un juego (--game o Steam) y el nivel agresivo o extremo"
@@ -1542,25 +1616,25 @@ fn apply_with(
             Some(_) => {}
         }
     }
-    if args.include.iter().any(|id| id == POWER_PLAN) {
+    if include.iter().any(|id| id == POWER_PLAN) {
         bail!("`{POWER_PLAN}` lo marca el nivel; para elegir otro plan usa `framerush power set`");
     }
-    if args.include.iter().any(|id| id == CUSTOM_POWER_PLAN) {
+    if include.iter().any(|id| id == CUSTOM_POWER_PLAN) {
         bail!("`{CUSTOM_POWER_PLAN}` lo marca el nivel (agresivo o extremo, solo Windows)");
     }
-    if args.include.iter().any(|id| id == CSTATES_OFF) {
+    if include.iter().any(|id| id == CSTATES_OFF) {
         bail!("`{CSTATES_OFF}` lo marca el nivel extremo con `{CUSTOM_POWER_PLAN}` (solo Windows)");
     }
-    if args.include.iter().any(|id| id == REFRESH_RATE_MAX) {
+    if include.iter().any(|id| id == REFRESH_RATE_MAX) {
         bail!("`{REFRESH_RATE_MAX}` lo marca el nivel (agresivo o extremo, solo Windows)");
     }
-    let power = level_power(level, &device, &args.include, &args.exclude);
-    if args.include.iter().any(|id| id == CPU_BOOST_OFF) && power.cpu_boost_off != Some(true) {
+    let power = level_power(level, &device, include, exclude);
+    if include.iter().any(|id| id == CPU_BOOST_OFF) && power.cpu_boost_off != Some(true) {
         bail!(
             "`{CPU_BOOST_OFF}` va dentro de `{CUSTOM_POWER_PLAN}` (agresivo o extremo, solo Windows)"
         );
     }
-    let refresh = level_refresh(level, &device, &args.exclude);
+    let refresh = level_refresh(level, &device, exclude);
     let others = |ids: &[String]| -> Vec<String> {
         ids.iter()
             .filter(|id| {
@@ -1577,7 +1651,7 @@ fn apply_with(
             .cloned()
             .collect()
     };
-    let (checked, tweaks, memory) = select(&plan, &others(&args.include), &others(&args.exclude))?;
+    let (checked, tweaks, memory) = select(&plan, &others(include), &others(exclude))?;
     let frozen: Vec<PlanItem> = match turbo {
         Some(_) => checked
             .iter()
@@ -1601,14 +1675,22 @@ fn apply_with(
     if !args.yes {
         println!("Plan para el nivel {level} (no se aplica sin --yes)");
         print_device(&device);
-        print_game(
-            game.as_ref(),
-            &args.game,
-            persistent,
-            gpu,
-            gamemode,
-            affinity.as_deref(),
-        );
+        match &game {
+            Some(g) if !boost_game => {
+                println!(
+                    "Juego: {} → prioridad sin cambios (fuera de --only)\n",
+                    g.label
+                )
+            }
+            _ => print_game(
+                game.as_ref(),
+                &args.game,
+                persistent,
+                gpu,
+                gamemode,
+                affinity.as_deref(),
+            ),
+        }
         print_adapter(adapter.as_ref(), &args.game);
         print_defender(&defender, args.admin);
         print_refresh(level, &device, &refresh);
@@ -1620,7 +1702,7 @@ fn apply_with(
     if checked.is_empty()
         && tweaks.is_empty()
         && memory.is_empty()
-        && game.is_none()
+        && (game.is_none() || !boost_game)
         && power.plan.is_none()
         && !power.custom_checked
         && refresh.is_empty()
@@ -1650,7 +1732,7 @@ fn apply_with(
         power_plan: power.plan,
         items: checked,
         tweaks,
-        game: game.map(|g| GameBoost {
+        game: game.filter(|_| boost_game).map(|g| GameBoost {
             targets: g.processes.into_iter().map(|p| p.target).collect(),
             priority: args.game.game_priority.into(),
             realtime_confirmed: args.game.confirm_realtime,
@@ -1870,8 +1952,14 @@ fn native_device(_os: Os) -> DeviceProfile {
     device
 }
 
-/// En macOS aún no hay plataforma nativa: solo el SO.
-#[cfg(not(any(windows, target_os = "linux")))]
+/// Perfil del equipo con sysctl, Metal e IOKit (R8).
+#[cfg(target_os = "macos")]
+fn native_device(os: Os) -> DeviceProfile {
+    framerush_device::detect(&framerush_platform::MacosPlatform::new(), os)
+}
+
+/// En otros SO no hay plataforma nativa: solo el SO.
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn native_device(os: Os) -> DeviceProfile {
     DeviceProfile::undetected(os)
 }

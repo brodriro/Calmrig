@@ -57,12 +57,13 @@ struct Caps {
     timer: bool,
     /// `write` si se puede fijar la GPU del exe; `null` si no hay nada que elegir.
     gpu: Option<&'static str>,
-    /// Fuente de FPS: `presentmon` si está instalado junto a la app; `null` sin medición
-    /// (MangoHud en Linux aún no está).
+    /// Fuente de FPS: `presentmon` si está instalado junto a la app, `mangohud` en Linux;
+    /// `null` sin medición (macOS).
     fps: Option<&'static str>,
 }
 
-/// Con qué se miden los FPS en este equipo (`perf-measure`).
+/// Con qué se miden los FPS en este equipo (`perf-measure`). En Linux no se puede saber antes
+/// de medir si MangoHud registra el juego: si no, la medición da el error con cómo activarlo.
 fn fps_source() -> Option<&'static str> {
     #[cfg(windows)]
     {
@@ -70,7 +71,11 @@ fn fps_source() -> Option<&'static str> {
             .frame_capture_available()
             .then_some("presentmon")
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        Some("mangohud")
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         None
     }
@@ -85,6 +90,9 @@ struct Device {
     /// `null` si el SO no dice si es un portátil.
     laptop: Option<bool>,
     displays: Vec<DisplayView>,
+    /// Hz del monitor en el que se supone el juego (`core::game_refresh_hz`); `null` si no se
+    /// sabe (la sugerencia de `fps-cap` sale entonces como estimada).
+    refresh_hz: Option<u32>,
     /// `null` sin batería o si no se pudo leer.
     battery: Option<BatteryView>,
     battery_warning: bool,
@@ -174,7 +182,7 @@ struct BatteryView {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Power {
+pub struct Power {
     /// Nombre de cada plan; los repetidos llevan el principio de su id ([`plan_labels`]).
     plans: Vec<String>,
     /// Índice del plan activo en `plans`.
@@ -420,8 +428,9 @@ fn plan_labels(plans: &[framerush_platform::PowerPlan]) -> Vec<String> {
         .collect()
 }
 
-fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
-    let power = (!d.power_plans.is_empty()).then(|| {
+/// Planes de energía del equipo; `None` si no se pudieron leer.
+fn power_view(d: &DeviceProfile) -> Option<Power> {
+    (!d.power_plans.is_empty()).then(|| {
         let index = |id: &str| d.power_plans.iter().position(|p| p.id == id);
         let current = d.active_power_plan.as_deref().and_then(index);
         let for_level = Level::ALL.map(|l| {
@@ -434,7 +443,20 @@ fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
             current,
             for_level,
         }
-    });
+    })
+}
+
+/// Planes de energía leídos ahora: tras aplicar o deshacer, el plan activo cambia.
+pub fn power(lang: Lang) -> Result<Option<Power>> {
+    let os = Os::current().context(lang.pick(
+        "sistema operativo no admitido",
+        "unsupported operating system",
+    ))?;
+    Ok(power_view(&native_device(os)))
+}
+
+fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
+    let power = power_view(d);
     Device {
         cpu: d.cpu.as_ref().map(|c| CpuView {
             model: c.model.clone(),
@@ -474,6 +496,7 @@ fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
                 resolutions: resolutions(x),
             })
             .collect(),
+        refresh_hz: framerush_core::game_refresh_hz(d),
         battery: d.battery.map(|b| BatteryView {
             discharging: b.discharging,
         }),
@@ -778,7 +801,18 @@ fn foreground_exe() -> Option<PathBuf> {
         .map(|t| t.exe_path)
 }
 
-#[cfg(not(windows))]
+/// macOS: la ventana delantera de la capa normal de CoreGraphics (`macos/foreground.rs`).
+#[cfg(target_os = "macos")]
+fn foreground_exe() -> Option<PathBuf> {
+    use framerush_platform::ProcessControl;
+    framerush_platform::MacosPlatform::new()
+        .foreground()
+        .ok()
+        .flatten()
+        .map(|t| t.exe_path)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn foreground_exe() -> Option<PathBuf> {
     None
 }
@@ -1035,8 +1069,14 @@ pub(crate) fn native_device(_os: Os) -> DeviceProfile {
     device
 }
 
-/// En macOS aún no hay plataforma nativa: solo el SO.
-#[cfg(not(any(windows, target_os = "linux")))]
+/// Perfil del equipo con sysctl, Metal e IOKit (R8).
+#[cfg(target_os = "macos")]
+pub(crate) fn native_device(os: Os) -> DeviceProfile {
+    framerush_device::detect(&framerush_platform::MacosPlatform::new(), os)
+}
+
+/// En otros SO no hay plataforma nativa: solo el SO.
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub(crate) fn native_device(os: Os) -> DeviceProfile {
     DeviceProfile::undetected(os)
 }

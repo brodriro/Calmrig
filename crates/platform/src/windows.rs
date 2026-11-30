@@ -27,11 +27,13 @@ mod integrity;
 mod inventory;
 mod nvapi;
 mod package;
+mod pawnio;
 mod pdh;
 mod power;
 mod presentmon;
 mod registry;
 mod service;
+mod superio;
 mod system_path;
 mod wmi;
 
@@ -44,6 +46,7 @@ pub(crate) use integrity::integrity_level;
 pub use nvapi::Nvapi;
 pub(crate) use package::has_package;
 pub use pdh::{CpuFrequency, CpuFrequencySample};
+pub use superio::BoardFans;
 pub use system_path::{add_to_system_path, remove_from_system_path};
 
 use registry::Hive;
@@ -95,8 +98,8 @@ unsafe extern "system" {
 const SYSTEM_MEMORY_LIST_INFORMATION: i32 = 0x50;
 const MEMORY_PURGE_STANDBY_LIST: i32 = 4;
 
-/// Plataforma de Windows.
-#[derive(Debug, Default)]
+/// Plataforma de Windows. Las copias comparten el helper.
+#[derive(Debug, Default, Clone)]
 pub struct WindowsPlatform {
     /// Helper elevado para los ajustes que piden admin. Sin él se intentan en este proceso,
     /// que falla con `AccessDenied` si no está elevado.
@@ -180,6 +183,29 @@ impl WindowsPlatform {
     }
 }
 
+/// Temperatura de la CPU con el driver PawnIO (PLAN.md V2, módulo `pawnio`). Pide admin: sin
+/// elevar pasa por el helper si hay uno y, si no, devuelve `AccessDenied`.
+impl WindowsPlatform {
+    /// °C del paquete (Intel) o Tctl (AMD); `None` si la lectura no es válida. `NotFound` sin el
+    /// driver o sin los módulos en la carpeta `pawnio` junto al exe.
+    pub fn pawnio_cpu_temperature(&self) -> Result<Option<f32>> {
+        match (pawnio::cpu_temperature(), &self.helper) {
+            (Err(PlatformError::AccessDenied(_)), Some(helper)) => helper.cpu_temperature(),
+            (result, _) => result,
+        }
+    }
+
+    /// RPM de los ventiladores de la placa por el Super I/O (solo Nuvoton NCT6779D–NCT6799D,
+    /// módulo `superio`). `NotFound` sin el driver o sin `LpcIO.bin`; `Unsupported` sin un chip
+    /// admitido.
+    pub fn pawnio_board_fans(&self) -> Result<BoardFans> {
+        match (superio::board_fans(), &self.helper) {
+            (Err(PlatformError::AccessDenied(_)), Some(helper)) => helper.board_fans(),
+            (result, _) => result,
+        }
+    }
+}
+
 /// Medición de FPS con PresentMon (PLAN.md It3.1, módulo `presentmon`). Abre una sesión ETW:
 /// sin admin ni el grupo «Performance Log Users» pasa por el helper si hay uno.
 impl WindowsPlatform {
@@ -206,6 +232,22 @@ impl WindowsPlatform {
         Ok(frames.iter().map(|f| f.frametime_ms).collect())
     }
 
+    /// Empieza a medir `target` de forma continua, para el contador de FPS en vivo: los
+    /// fotogramas se piden con [`LiveFrames::take`]. Si este proceso no tiene permiso para la
+    /// sesión ETW y hay helper, sigue en el helper; sin helper, `take` da `AccessDenied` (nunca
+    /// pide elevar).
+    pub fn live_frames(&self, target: &Target) -> Result<LiveFrames> {
+        self.revalidate(target)?;
+        let exe = presentmon::locate().ok_or(PlatformError::Unsupported(
+            "medir FPS: PresentMon no está junto a FrameRush",
+        ))?;
+        Ok(LiveFrames {
+            source: LiveSource::Here(presentmon::Live::start(&exe, target.pid)?),
+            target: target.clone(),
+            helper: self.helper.clone(),
+        })
+    }
+
     fn capture_here(&self, target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
         presentmon::check_seconds(seconds)?;
         self.revalidate(target)?;
@@ -213,6 +255,51 @@ impl WindowsPlatform {
             "medir FPS: PresentMon no está junto a FrameRush",
         ))?;
         presentmon::run(&exe, target.pid, seconds)
+    }
+}
+
+/// Medición continua de un juego ([`WindowsPlatform::live_frames`]). Soltarla para PresentMon y
+/// cierra su sesión ETW.
+#[derive(Debug)]
+pub struct LiveFrames {
+    source: LiveSource,
+    target: Target,
+    helper: Option<Helper>,
+}
+
+#[derive(Debug)]
+enum LiveSource {
+    Here(presentmon::Live),
+    /// La sesión corre en el helper.
+    Helper(Helper),
+}
+
+impl LiveFrames {
+    /// Los fotogramas de la cadena principal del juego desde la última llamada (vacío mientras
+    /// arranca la sesión o si el juego no presentó nada). `None` si la medición terminó porque
+    /// el juego se cerró.
+    pub fn take(&mut self) -> Result<Option<Vec<FrameSample>>> {
+        let taken = match &mut self.source {
+            LiveSource::Here(live) => live.take(),
+            LiveSource::Helper(helper) => helper.take_live(),
+        };
+        match (taken, &self.source, &self.helper) {
+            // Sin permiso para la sesión ETW: se sigue en el helper, como `capture_frames`.
+            (Err(PlatformError::AccessDenied(_)), LiveSource::Here(_), Some(helper)) => {
+                helper.start_live(&self.target)?;
+                self.source = LiveSource::Helper(helper.clone());
+                Ok(Some(Vec::new()))
+            }
+            (taken, _, _) => taken,
+        }
+    }
+}
+
+impl Drop for LiveFrames {
+    fn drop(&mut self) {
+        if let LiveSource::Helper(helper) = &self.source {
+            let _ = helper.stop_live();
+        }
     }
 }
 

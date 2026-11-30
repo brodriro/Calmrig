@@ -23,15 +23,19 @@
 //! - evento `device-changed` (It6.1): cambió la pantalla, la alimentación o los dispositivos; la
 //!   UI vuelve a leer el equipo.
 //! - `export_diagnostics` (It4.5): informe JSON en Descargas con los logs locales de `tracing`.
-//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (solo Windows).
+//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (Windows) o el log de MangoHud (Linux); la UI alterna capturas A y B como `framerush bench`, `cancel_measure` corta la captura en curso y `bench_summary` compara cada lado.
+//! - evento `fps` (M3): FPS en vivo del juego que sigue la UI (`live_fps`), cada segundo, con
+//!   una sesión continua de PresentMon que «Medir» pausa mientras captura (módulo `live`).
 
 // Sin consola en las compilaciones de release de Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod bench;
 mod diagnostics;
 mod error;
 mod launch;
+mod live;
 mod overlay;
 mod profiles;
 mod snapshot;
@@ -39,9 +43,9 @@ mod snapshot;
 use actions::Elevated;
 use framerush_core::Lang;
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -84,12 +88,12 @@ fn start(
 }
 
 /// Espera sin avisos nuevos antes de releer el equipo: conectar un dispositivo manda varios.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 const HARDWARE_SETTLE: Duration = Duration::from_millis(1500);
 
 /// Vigila los cambios de hardware y emite `device-changed` con lo que cambió (`display`,
 /// `power`, `devices`) cuando paran los avisos. La vigilancia dura lo que el valor devuelto.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn watch_hardware(app: &AppHandle) -> Option<framerush_platform::HardwareWatch> {
     use framerush_platform::HardwareChange;
     let (tx, rx) = mpsc::channel::<HardwareChange>();
@@ -124,9 +128,8 @@ fn watch_hardware(app: &AppHandle) -> Option<framerush_platform::HardwareWatch> 
 }
 
 /// Mantiene viva la vigilancia de hardware mientras dure la app.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 struct HardwareWatch(#[allow(dead_code)] Option<framerush_platform::HardwareWatch>);
-// En macOS todavía no hay avisos de hardware.
 
 /// Cada cuánto mira el watchdog si el juego sigue en marcha.
 const WATCH_INTERVAL: Duration = Duration::from_secs(2);
@@ -390,6 +393,12 @@ async fn status(lang: Lang) -> Result<snapshot::StatusView, String> {
     blocking(lang, move || snapshot::status(lang)).await
 }
 
+/// Planes de energía leídos ahora (el plan activo cambia al aplicar o deshacer).
+#[tauri::command]
+async fn power(lang: Lang) -> Result<Option<snapshot::Power>, String> {
+    blocking(lang, move || snapshot::power(lang)).await
+}
+
 /// Helper elevado abierto, si lo hay (se comparte: un solo UAC).
 fn helper(sensors: &Sensors, lang: Lang) -> Result<Option<Elevated>, String> {
     Ok(sensors
@@ -543,20 +552,63 @@ async fn limit_row(
     )
 }
 
+/// `cancel_measure` marca la captura de «Medir» en curso para que termine sin resultado.
+#[derive(Default)]
+struct MeasureCancel(Arc<AtomicBool>);
+
 /// «Medir» (`perf-measure`, It3.1): captura los FPS del juego `appid` durante `seconds`.
+/// `refresh_hz` (los Hz del monitor del juego, del snapshot) es para la sugerencia de `fps-cap`.
+/// `null` si se canceló con `cancel_measure`.
 #[tauri::command]
 async fn measure_fps(
     appid: u32,
     seconds: u32,
+    refresh_hz: Option<u32>,
     lang: Lang,
     sensors: tauri::State<'_, Sensors>,
-) -> Result<actions::Measurement, String> {
+    cancel: tauri::State<'_, MeasureCancel>,
+    live: tauri::State<'_, live::LiveFps>,
+) -> Result<Option<actions::Measurement>, String> {
     let helper = helper(&sensors, lang)?;
+    let cancel = Arc::clone(&cancel.0);
+    cancel.store(false, Ordering::SeqCst);
+    let live = live.inner().clone();
     blocking(lang, move || {
-        actions::measure_fps(appid, seconds, helper, lang)
+        // Una sola sesión de PresentMon sobre el juego: el contador en vivo espera.
+        let _pause = live.pause();
+        actions::measure_fps(appid, seconds, refresh_hz, &cancel, helper, lang)
     })
     .await
     .inspect_err(|e| tracing::error!(error = %e, "la medición de FPS falló"))
+}
+
+/// Contador de FPS en vivo (evento `fps`): sigue el juego `appid` (`null` = ninguno, p. ej.
+/// mientras «Medir» alterna capturas). Cerrar la sesión de PresentMon puede tardar: fuera del
+/// hilo de la UI.
+#[tauri::command]
+async fn live_fps(
+    appid: Option<u32>,
+    lang: Lang,
+    live: tauri::State<'_, live::LiveFps>,
+) -> Result<(), String> {
+    let live = live.inner().clone();
+    blocking(lang, move || {
+        live.follow(appid, lang);
+        Ok(())
+    })
+    .await
+}
+
+/// Corta la captura de «Medir» en curso (la UI restaura el equipo después).
+#[tauri::command]
+fn cancel_measure(cancel: tauri::State<'_, MeasureCancel>) {
+    cancel.0.store(true, Ordering::SeqCst);
+}
+
+/// Compara las capturas A (restaurado) y B (aplicado) de «Medir», métrica a métrica.
+#[tauri::command]
+fn bench_summary(a: Vec<bench::Sample>, b: Vec<bench::Sample>) -> Vec<bench::Row> {
+    bench::summary(&a, &b)
 }
 
 /// Procesos congelados por otro programa (`foreign-frozen`).
@@ -705,6 +757,7 @@ fn main() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             status,
+            power,
             elevate,
             apply,
             undo,
@@ -723,7 +776,10 @@ fn main() -> anyhow::Result<()> {
             tray_labels,
             arm_turbo,
             set_auto_apply,
-            measure_fps
+            measure_fps,
+            cancel_measure,
+            bench_summary,
+            live_fps
         ])
         .setup(|app| {
             // Aquí y no antes: una segunda instancia ya ha salido (single-instance) y no pisa el
@@ -735,13 +791,23 @@ fn main() -> anyhow::Result<()> {
             app.manage(Sensors(Mutex::new(state)));
             app.manage(Watchdog(Mutex::new(None)));
             app.manage(Closed(AtomicBool::new(false)));
+            app.manage(MeasureCancel::default());
+            let live = live::LiveFps::default();
+            live::spawn(app.handle().clone(), live.clone());
+            app.manage(live);
             app.manage(launch::Launch::default());
             launch::spawn(app.handle().clone());
             overlay::tray(app)?;
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             app.manage(HardwareWatch(watch_hardware(app.handle())));
             Ok(())
         })
-        .run(tauri::generate_context!())?;
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            // Un PresentMon del contador en vivo no termina con la app: se para aquí.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<live::LiveFps>().stop();
+            }
+        });
     Ok(())
 }

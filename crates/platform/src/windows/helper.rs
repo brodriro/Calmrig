@@ -78,6 +78,10 @@ enum Request {
     /// Lectura de los sensores del EC de Acer (solo lectura: `AcerQuery` no admite otras
     /// órdenes).
     Acer(AcerQuery),
+    /// Temperatura de la CPU con PawnIO (solo lectura).
+    CpuTemperature,
+    /// RPM de los ventiladores de la placa por el Super I/O con PawnIO (solo lectura).
+    BoardFans,
     /// Servicios de las reglas: detener durante la sesión y volver a arrancar.
     StopService(String),
     StartService(String),
@@ -90,6 +94,12 @@ enum Request {
     StartCapture(Target, u32),
     /// Resultado de la medición en curso: `Pending` mientras no termine.
     TakeCapture,
+    /// Medición continua (contador de FPS en vivo) de un proceso; sustituye a la anterior.
+    StartLive(Target),
+    /// Fotogramas de la medición continua desde la última petición; `Ended` si terminó.
+    TakeLive,
+    /// Para la medición continua.
+    StopLive,
 }
 
 /// Qué procesos puede tocar el helper.
@@ -105,7 +115,12 @@ struct Policy {
     may_exclude: fn(&DefenderExclusion) -> bool,
     /// La medición de FPS (PresentMon junto al helper; en los tests, una de prueba).
     capture: fn(&Target, u32) -> Result<Vec<FrameSample>>,
+    /// La medición continua: cada llamada da los fotogramas nuevos (`None` si terminó).
+    live: fn(&Target) -> Result<Live>,
 }
+
+/// Medición continua en curso en el helper; soltarla la para.
+type Live = Box<dyn FnMut() -> Result<Option<Vec<FrameSample>>>>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Response {
@@ -118,6 +133,12 @@ enum Response {
     Frames(Vec<FrameSample>),
     /// La medición aún no ha terminado.
     Pending,
+    /// La medición continua terminó (el juego se cerró).
+    Ended,
+    /// Temperatura en °C ([`Request::CpuTemperature`]); `None` si la lectura no es válida.
+    Celsius(Option<f32>),
+    /// Ventiladores de la placa ([`Request::BoardFans`]).
+    BoardFans(super::BoardFans),
     Failed(String),
 }
 
@@ -273,6 +294,24 @@ impl Helper {
         }
     }
 
+    pub(super) fn cpu_temperature(&self) -> Result<Option<f32>> {
+        match self.exchange(&Request::CpuTemperature)? {
+            Response::Celsius(c) => Ok(c),
+            other => Err(PlatformError::Os(format!(
+                "respuesta del helper: {other:?}"
+            ))),
+        }
+    }
+
+    pub(super) fn board_fans(&self) -> Result<super::BoardFans> {
+        match self.exchange(&Request::BoardFans)? {
+            Response::BoardFans(fans) => Ok(fans),
+            other => Err(PlatformError::Os(format!(
+                "respuesta del helper: {other:?}"
+            ))),
+        }
+    }
+
     /// Mide en el helper y espera al resultado preguntando cada 250 ms; entre pregunta y
     /// pregunta el pipe queda libre para otras peticiones.
     pub(super) fn capture_frames(&self, target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
@@ -297,6 +336,26 @@ impl Helper {
                 }
             }
         }
+    }
+
+    /// Empieza la medición continua en el helper (sustituye a la que hubiera).
+    pub(super) fn start_live(&self, target: &Target) -> Result<()> {
+        self.call(&Request::StartLive(target.clone()))
+    }
+
+    /// Fotogramas de la medición continua desde la última llamada; `None` si terminó.
+    pub(super) fn take_live(&self) -> Result<Option<Vec<FrameSample>>> {
+        match self.exchange(&Request::TakeLive)? {
+            Response::Frames(frames) => Ok(Some(frames)),
+            Response::Ended => Ok(None),
+            other => Err(PlatformError::Os(format!(
+                "respuesta del helper: {other:?}"
+            ))),
+        }
+    }
+
+    pub(super) fn stop_live(&self) -> Result<()> {
+        self.call(&Request::StopLive)
     }
 
     fn call(&self, request: &Request) -> Result<()> {
@@ -357,6 +416,11 @@ pub fn serve_helper(
         may_stop_service,
         may_exclude,
         capture: |target, seconds| super::WindowsPlatform::new().capture_here(target, seconds),
+        // Sin helper propio: la sesión corre en este proceso, que está elevado.
+        live: |target| {
+            let mut live = super::WindowsPlatform::new().live_frames(target)?;
+            Ok(Box::new(move || live.take()))
+        },
     };
     serve(file, &super::WindowsPlatform::new(), policy)
 }
@@ -585,6 +649,7 @@ fn serve<
     let mut conn = BufReader::new(conn);
     let mut line = String::new();
     let mut capture: Capture = None;
+    let mut live: Option<Live> = None;
     loop {
         line.clear();
         if conn
@@ -599,6 +664,22 @@ fn serve<
                 start_capture(&mut capture, target, seconds, policy)
             }
             Ok(Request::TakeCapture) => take_capture(&mut capture),
+            Ok(Request::StartLive(target)) => {
+                // La anterior se para antes de abrir otra.
+                live = None;
+                match (policy.live)(&target) {
+                    Ok(l) => {
+                        live = Some(l);
+                        Response::Done
+                    }
+                    Err(e) => Response::Failed(e.to_string()),
+                }
+            }
+            Ok(Request::TakeLive) => take_live(&mut live),
+            Ok(Request::StopLive) => {
+                live = None;
+                Response::Done
+            }
             Ok(request) => handle(request, platform, policy),
             Err(e) => Response::Failed(format!("petición no válida: {e}")),
         };
@@ -637,6 +718,24 @@ fn take_capture(capture: &mut Capture) -> Response {
             Ok(Err(e)) => Response::Failed(e.to_string()),
             Err(_) => Response::Failed("la medición falló".into()),
         },
+    }
+}
+
+/// Los fotogramas nuevos de la medición continua; al terminar (o fallar) se olvida.
+fn take_live(live: &mut Option<Live>) -> Response {
+    let Some(take) = live.as_mut() else {
+        return Response::Failed("no hay ninguna medición en vivo".into());
+    };
+    match take() {
+        Ok(Some(frames)) => Response::Frames(frames),
+        Ok(None) => {
+            *live = None;
+            Response::Ended
+        }
+        Err(e) => {
+            *live = None;
+            Response::Failed(e.to_string())
+        }
     }
 }
 
@@ -692,8 +791,24 @@ fn handle<
                 Err(e) => Response::Failed(e.to_string()),
             };
         }
+        Request::CpuTemperature => {
+            return match super::pawnio::cpu_temperature() {
+                Ok(c) => Response::Celsius(c),
+                Err(e) => Response::Failed(e.to_string()),
+            };
+        }
+        Request::BoardFans => {
+            return match super::superio::board_fans() {
+                Ok(fans) => Response::BoardFans(fans),
+                Err(e) => Response::Failed(e.to_string()),
+            };
+        }
         // Las atiende `serve`, que guarda la medición en curso.
-        Request::StartCapture(..) | Request::TakeCapture => {
+        Request::StartCapture(..)
+        | Request::TakeCapture
+        | Request::StartLive(_)
+        | Request::TakeLive
+        | Request::StopLive => {
             return Response::Failed("medición fuera de `serve`".into());
         }
         Request::ApplyTweak(t) => platform.apply_tweak(t),
@@ -742,6 +857,18 @@ mod tests {
             capture: |t, seconds| {
                 std::thread::sleep(Duration::from_millis(300));
                 Ok(vec![test_frame(t.pid); seconds as usize])
+            },
+            // Medición continua de prueba: un fotograma por petición y termina a la tercera; el
+            // PID 0 no se puede medir.
+            live: |t| {
+                if t.pid == 0 {
+                    return Err(PlatformError::Os("sin PresentMon".into()));
+                }
+                let (pid, mut n) = (t.pid, 0);
+                Ok(Box::new(move || {
+                    n += 1;
+                    Ok((n < 3).then(|| vec![test_frame(pid)]))
+                }))
             },
         }
     }
@@ -878,7 +1005,27 @@ mod tests {
             vec![test_frame(30); 2]
         );
         assert!(client.exchange(&Request::TakeCapture).is_err());
-        assert!(client.call(&Request::StartCapture(game, 0)).is_err());
+        assert!(
+            client
+                .call(&Request::StartCapture(game.clone(), 0))
+                .is_err()
+        );
+
+        // Medición continua: fotogramas en cada petición hasta que termina; después no queda
+        // ninguna. Empezar otra sustituye a la anterior.
+        assert!(client.take_live().is_err());
+        client.start_live(&game).unwrap();
+        assert_eq!(client.take_live().unwrap(), Some(vec![test_frame(30)]));
+        client.start_live(&game).unwrap();
+        assert_eq!(client.take_live().unwrap(), Some(vec![test_frame(30)]));
+        assert_eq!(client.take_live().unwrap(), Some(vec![test_frame(30)]));
+        assert_eq!(client.take_live().unwrap(), None);
+        assert!(client.take_live().is_err());
+        client.start_live(&game).unwrap();
+        client.stop_live().unwrap();
+        assert!(client.take_live().is_err());
+        let unmeasurable = mock.spawn(0, "idle.exe", r"C:\idle.exe", 1);
+        assert!(client.start_live(&unmeasurable).is_err());
 
         let user = mock.read_tweak(Tweak::GameDvrOff).unwrap();
         assert!(client.read_tweak(Tweak::GameDvrOff).is_err());

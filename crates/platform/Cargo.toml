@@ -24,6 +24,8 @@ zbus.workspace = true
 # Protocolo del helper elevado.
 serde_json.workspace = true
 windows = { workspace = true, features = [
+    "ApplicationModel",
+    "Management_Deployment",
     "Win32_Graphics_Dxgi",
     "Win32_Security",
     "Win32_System_Com",

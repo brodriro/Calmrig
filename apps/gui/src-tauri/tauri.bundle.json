@@ -7,7 +7,15 @@
     "homepage": "https://github.com/brodriro/FrameRush",
     "shortDescription": "Sube los FPS limitando procesos de fondo mientras juegas.",
     "externalBin": ["binaries/framerush", "binaries/framerush-helper", "binaries/PresentMon"],
-    "resources": ["licenses/PresentMon-LICENSE.txt"],
+    "resources": [
+      "licenses/PresentMon-LICENSE.txt",
+      "licenses/PawnIO-NOTICE.txt",
+      "pawnio/IntelMSR.bin",
+      "pawnio/AMDFamily17.bin",
+      "pawnio/LpcIO.bin",
+      "pawnio/COPYING.txt",
+      "pawnio/PawnIO_setup.exe"
+    ],
     "windows": {
       "nsis": {
         "installMode": "perMachine",

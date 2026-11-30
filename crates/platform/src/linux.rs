@@ -2,6 +2,7 @@
 
 mod dbus;
 mod drm;
+mod frames;
 mod gamemode;
 mod hardware;
 mod helper;
@@ -11,6 +12,7 @@ mod services;
 mod steam;
 mod system;
 
+pub use frames::LiveLog;
 pub use hardware::{HardwareWatch, watch_hardware};
 pub use helper::{Helper, serve_helper};
 pub use process::LinuxPlatform;

@@ -32,11 +32,21 @@
       return () => stop();
     },
 
-    /* FPS: aún no hay medición (PresentMon / MangoHud llegan en M4), así que siempre null. */
+    /*
+     * Evento `fps` (M3): cada segundo, con el juego de liveFps en marcha, { fps, reason, error }.
+     * fps = FPS medios del último segundo; null = "No disponible" (nunca 0) y reason dice por qué:
+     * no-game, no-presentmon, needs-admin, measuring, starting, no-frames o error (con error).
+     * Llama antes a cb(null): hasta el primer evento no hay dato (en Linux y macOS no llega
+     * ninguno todavía). Devuelve la función para dejar de escuchar.
+     */
     onFps(cb) {
+      let stop = () => {};
       cb(null);
-      return () => {};
+      if (inTauri) T.event.listen('fps', e => cb(e.payload)).then(un => { stop = un; });
+      return () => stop();
     },
+    /* Juego (appid) del contador en vivo; null deja de medir (p. ej. mientras «Medir» captura). */
+    liveFps(appid) { return inTauri ? T.core.invoke('live_fps', { appid: appid ?? null, lang: lang() }) : Promise.resolve(); },
 
     /*
      * apply({ level, rows, settings, powerPlan, game, autoRevert }), undo() y revert(): informe
@@ -84,12 +94,26 @@
     launchGame(appid) { return T.core.invoke('launch_game', { appid, lang: lang() }); },
 
     /*
-     * «Medir» (perf-measure, It3.1): FPS del juego durante `seconds` con PresentMon.
+     * «Medir» (perf-measure, It3.1): FPS del juego durante `seconds` con PresentMon (Windows) o
+     * el log de MangoHud (Linux).
      * { stats: { frames, avgFps, low1Fps, low01Fps, avgFrametimeMs, stutters, avgCpuBusyMs,
      * avgGpuBusyMs, bound }, stutterFactor, series: [igual, uno por segundo] }. avgCpuBusyMs y
-     * avgGpuBusyMs son null si PresentMon no los dio; bound es cpu, gpu o unknown.
+     * avgGpuBusyMs son null si PresentMon no los dio (MangoHud nunca los da); bound es cpu, gpu
+     * o unknown.
+     * focused: false si el juego no estuvo siempre en primer plano (la captura se descarta);
+     * null si en este SO no se comprueba (Linux: la captura cuenta).
+     * fpsCap: { cap, basis: onePercentLow | refreshRate, refreshHz } o null; es una hipótesis.
+     * `refreshHz` (device.refreshHz) puede ser null. null si se canceló con cancelMeasure().
      */
-    measureFps(appid, seconds) { return T.core.invoke('measure_fps', { appid, seconds, lang: lang() }); },
+    measureFps(appid, seconds, refreshHz) { return T.core.invoke('measure_fps', { appid, seconds, refreshHz: refreshHz ?? null, lang: lang() }); },
+    /* Corta la captura en curso de measureFps (que devuelve null). */
+    cancelMeasure() { return T.core.invoke('cancel_measure'); },
+    /*
+     * Compara las capturas A y B (los `stats` de measureFps): [{ metric, higherIsBetter,
+     * comparison: { a: { n, mean, sd }, b, delta, delta_pct, verdict: Mejora | Empeora |
+     * DentroDelRuido } o null si no concluye }]. metric es un campo de stats.
+     */
+    benchSummary(a, b) { return T.core.invoke('bench_summary', { a, b }); },
 
     /*
      * P4 (la decisión vive en launch.rs): armTurbo marca el juego lanzado con «Jugar ahora» (null
@@ -135,6 +159,9 @@
      * system: VBS/HVCI, plan de energía, Hz por monitor y config de los juegos, leídos ahora.
      */
     status() { return T.core.invoke('status', { lang: lang() }); },
+
+    /* Planes de energía leídos ahora: { plans, current, forLevel } o null. */
+    power() { return inTauri ? T.core.invoke('power', { lang: lang() }) : Promise.resolve(null); },
 
     /*
      * Diagnóstico (It4.5): guarda en Descargas un JSON con versión, equipo, Estado, journal y

@@ -136,6 +136,20 @@ mod tests {
         assert_eq!(detect(&m, Os::Linux).windows_11, None);
     }
 
+    /// En un Mac: el inventario real por `MacosPlatform` (CPU y memoria siempre se leen; macOS
+    /// no tiene planes de energía).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn detects_this_mac() {
+        let d = detect(&framerush_platform::MacosPlatform::new(), Os::Macos);
+        assert!(d.cpu.as_ref().is_some_and(|c| c.logical_cpus > 0));
+        assert!(d.memory_bytes.is_some());
+        assert!(d.os_build.is_some());
+        assert_eq!(d.windows_11, None);
+        assert!(d.power_plans.is_empty());
+        assert_eq!(d.active_power_plan, None);
+    }
+
     #[test]
     fn windows_11_starts_at_build_22000() {
         assert_eq!(is_windows_11("19045"), Some(false));

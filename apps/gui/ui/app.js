@@ -32,13 +32,14 @@
   const RISK = { low: [t('risk-low'), 1], medium: [t('risk-medium'), 2], high: [t('risk-high'), 3] };
   const LV = { normal: 1, agresivo: 2, extremo: 3 };
   const LV_NAME = ['', t('level-normal'), t('level-agresivo'), t('level-extremo')];
-  const LV_NOTE = ['', t('level-note-normal'), t('level-note-agresivo'), t('level-note-extremo')];
+  /* Lo que hace cada nivel depende del SO: en Linux no hay «FrameRush Max», Hz, HAGS ni VBS. */
+  const lvNote = l => t(`level-note-${['', 'normal', 'agresivo', 'extremo'][l]}${D.os === 'lin' ? '-lin' : ''}`);
   const DEFAULT_LEVEL = 2; /* Agresivo (PLAN §3, valores por defecto) */
   /* Ajustes que requieren reinicio (SETTINGS §4.7). */
   const REBOOT = { hags: 'HAGS', 'vbs-hvci-off': t('reboot-vbs-off'), 'timer-resolution': t('reboot-timer') };
   /* run-as-admin: W y L según SETTINGS.md; la etiqueta de macOS no está definida (pendiente). */
   const ELEVATE_LABEL = { win: t('elevate-win'), lin: t('elevate-lin'), mac: t('elevate-mac') };
-  const RT_API = { lin: ' (SCHED_RR)' };
+  const RT_API = { lin: ' (nice −20)' };
   const FPS_SOURCE = { presentmon: 'PresentMon (ETW)', mangohud: t('fps-source-mangohud') };
   const GPU_NOTE = { write: t('gpu-note-write'), info: t('gpu-note-info') };
   const POWER_BACKEND = { win: t('power-backend-win'), lin: 'power-profiles-daemon', mac: 'pmset' };
@@ -147,7 +148,7 @@
     /* Lo que viene marcado lo decide el plan de core para cada nivel. */
     D.processes.forEach((p, i) => { S.chk[i] = p.checked[l - 1] && !locked(p); });
     $$('[data-l]').forEach(b => b.classList.toggle('on', +b.dataset.l === l));
-    $$('.lvNote').forEach(n => { n.textContent = LV_NOTE[l]; n.dataset.lv = l; });
+    $$('.lvNote').forEach(n => { n.textContent = lvNote(l); n.dataset.lv = l; });
     const pw = D.device.power;
     S.plan = pw ? pw.forLevel[l - 1] : null;
     $$('.row[data-min]').forEach(r => {
@@ -224,6 +225,24 @@
     setText('.pwrNote', t('power-note', { backend: POWER_BACKEND[D.os], what }));
   }
 
+  /*
+   * Aplicar, deshacer o cerrar el juego cambian el plan activo: se vuelve a leer y se conserva el
+   * plan elegido si sigue existiendo.
+   */
+  async function refreshPower() {
+    if (!api.inTauri) return;
+    try {
+      const fresh = await api.power();
+      const old = D.device.power, name = old && S.plan != null ? old.plans[S.plan] : null;
+      D.device.power = fresh;
+      const i = fresh && name != null ? fresh.plans.indexOf(name) : -1;
+      S.plan = !fresh ? null : i >= 0 ? i : fresh.forLevel[S.level - 1];
+      renderPower();
+    } catch (err) {
+      console.warn('releer el plan de energía:', err);
+    }
+  }
+
   /* ---------- Capacidades del SO y juego seleccionado ---------- */
   function caps() {
     const k = D.caps, g = game(), ac = !!antiCheat();
@@ -248,6 +267,7 @@
       setText('.adAc', g.adapter.anticheat ? t('adapter-anticheat', { name: g.adapter.anticheat }) : '');
     }
     device();
+    followLive();
   }
 
   /* ---------- DeviceProfile → opciones, defaults y visibilidad (R8, P15) ---------- */
@@ -333,7 +353,7 @@
     $$('[data-setting="cpu-affinity-cores"] input').forEach(x => { x.disabled = ac || !(aff && aff.checked); });
   }
 
-  /* ---------- Rendimiento (antes/después, It3.1) ---------- */
+  /* ---------- Rendimiento (A/B como framerush bench, It3.1) ---------- */
   /* perf-metric: qué campo de las estadísticas se dibuja, cómo se escribe y si más es mejor. */
   const PERF_METRIC = {
     fps: { key: 'avgFps', fmt: v => `${Math.round(v)} FPS`, up: true },
@@ -341,48 +361,59 @@
     low1: { key: 'low1Fps', fmt: v => `${Math.round(v)} FPS`, up: true },
   };
   const perfMetric = () => PERF_METRIC[$('[data-setting="perf-metric"] .on')?.dataset.m] || PERF_METRIC.frametime;
+  /* Método de `framerush bench` (apps/cli/src/bench.rs): espera tras aplicar o restaurar antes
+     de medir (su --warmup por defecto) e intentos de una captura sin el juego delante. */
+  const PERF_SETTLE_S = 10;
+  const PERF_ATTEMPTS = 3;
+  const last = v => v[v.length - 1];
 
-  /* Las dos curvas con la misma escala vertical; el resumen compara la captura entera. */
+  /* Las curvas de la última captura A y la última B con la misma escala vertical. */
   function renderPerf() {
     const m = perfMetric(), p = S.perf || {};
-    const W = 396, H = 60, series = [p.before, p.after].map(x => x ? x.series.map(s => s[m.key]) : []);
+    const W = 396, H = 60, series = [p.a, p.b].map(v => (v && v.length ? last(v).series.map(s => s[m.key]) : []));
     const all = series.flat(), lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
     const line = v => v.length < 2 ? '' : v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 2 - (x - lo) / span * (H - 4)).toFixed(1)}`).join(' ');
     $('#perfBefore').setAttribute('points', line(series[0]));
     $('#perfAfter').setAttribute('points', line(series[1]));
     DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
-    $('.perfNoise').hidden = !(p.before && p.after);
+    $('.perfNoise').hidden = !p.rows;
     renderPerfStats(p);
     const diag = S.perfBusy ? '' : perfDiagnosis(p);
     $('.perfDiag').hidden = !diag;
     setText('.perfDiag', diag);
+    const cap = S.perfBusy ? '' : perfCapNote(p);
+    $('.perfCap').hidden = !cap;
+    setText('.perfCap', cap);
     if (S.perfBusy) return;
     setText('.perfSum', perfSummary(m, p) || t(D.caps.fps ? 'perf-none' : 'perf-unavailable'));
   }
 
-  /* Tabla de la captura entera: FPS, lows, tirones, CPU y GPU ocupadas y qué limita. Un dato que
-     PresentMon no dio (CPU o GPU ocupada) sale como «No disponible», nunca como 0. */
-  const fmtMs = v => (v == null ? `<span class="na">${t('unavailable')}</span>` : `${v.toFixed(1)} ms`);
-  const PERF_STATS = [
-    ['perf-st-avg', s => `${Math.round(s.avgFps)} FPS`],
-    ['perf-st-low1', s => `${Math.round(s.low1Fps)} FPS`],
-    ['perf-st-low01', s => `${Math.round(s.low01Fps)} FPS`],
-    ['perf-st-stutters', s => s.stutters.toLocaleString(I18N.lang)],
-    ['perf-st-cpu', s => fmtMs(s.avgCpuBusyMs)],
-    ['perf-st-gpu', s => fmtMs(s.avgGpuBusyMs)],
-    ['perf-st-bound', s => esc(t('perf-bound-' + s.bound))],
-  ];
+  /* Tabla A/B: por métrica, media ± desviación de cada lado, Δ (Δ %) y veredicto (core::compare).
+     Un dato que PresentMon no dio (o MangoHud, que nunca da la CPU ni la GPU ocupadas) no
+     concluye: nunca se rellena con 0. */
+  const PERF_ROWS = { avgFps: 'perf-st-avg', low1Fps: 'perf-st-low1', low01Fps: 'perf-st-low01', avgFrametimeMs: 'perf-st-frametime', stutters: 'perf-st-stutters', avgCpuBusyMs: 'perf-st-cpu', avgGpuBusyMs: 'perf-st-gpu' };
+  const PERF_VERDICT = { Mejora: ['perf-v-mejora', 'ok'], Empeora: ['perf-v-empeora', 'bad'], DentroDelRuido: ['perf-v-ruido', ''] };
+  const num = v => v.toLocaleString(I18N.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const signed = v => (v >= 0 ? '+' : '') + num(v);
   function renderPerfStats(p) {
     const box = $('.pst'); if (!box) return;
-    box.hidden = !p.before;
-    if (!p.before) { box.innerHTML = ''; return; }
-    const caps = [p.before, p.after].filter(Boolean);
-    const factor = p.before.stutterFactor.toLocaleString(I18N.lang);
-    const head = `<span></span><small>${t('perf-st-before')}</small><small>${p.after ? t('perf-st-after') : ''}</small>`;
-    box.innerHTML = head + PERF_STATS.map(([key, fmt]) => {
+    box.hidden = !p.rows;
+    if (!p.rows) { box.innerHTML = ''; return; }
+    const factor = (last(p.a) || last(p.b))?.stutterFactor?.toLocaleString(I18N.lang) ?? '';
+    const head = ['', t('perf-st-a'), t('perf-st-b'), t('perf-st-delta'), ''].map(h => `<small>${esc(h)}</small>`).join('');
+    box.innerHTML = head + p.rows.map(r => {
+      const key = PERF_ROWS[r.metric] || r.metric;
       const label = key === 'perf-st-stutters' ? t(key, { factor }) : t(key);
       const title = key === 'perf-st-stutters' ? ` title="${esc(t('perf-st-stutters-title', { factor }))}"` : '';
-      return `<span${title}>${esc(label)}</span>` + caps.map(c => `<b>${fmt(c.stats)}</b>`).join('') + (caps.length < 2 ? '<b></b>' : '');
+      const c = r.comparison;
+      /* Sin el dato en alguna captura (MangoHud nunca da la CPU ni la GPU ocupadas) es «No
+         disponible»; con el dato pero pocas capturas, «no concluye». */
+      const missing = [...p.a, ...p.b].some(x => x.stats[r.metric] == null);
+      if (!c) return `<span${title}>${esc(label)}</span><b class="na">—</b><b class="na">—</b><b class="na">—</b><em>${esc(t(missing ? 'unavailable' : 'perf-v-none'))}</em>`;
+      const side = s => `${num(s.mean)} ± ${num(s.sd)}`;
+      const pct = c.delta_pct == null ? '' : ` (${signed(c.delta_pct)} %)`;
+      const [v, cls] = PERF_VERDICT[c.verdict] || [c.verdict, ''];
+      return `<span${title}>${esc(label)}</span><b>${side(c.a)}</b><b>${side(c.b)}</b><b>${signed(c.delta)}${pct}</b><em class="${cls}">${esc(t(v))}</em>`;
     }).join('');
   }
 
@@ -392,10 +423,11 @@
    * de alerta cuando sale de TjMax o la fijó el usuario; si no, solo se da la temperatura.
    */
   function perfDiagnosis(p) {
-    const m = p.after || p.before; if (!m) return '';
+    const m = p.last; if (!m) return '';
     const st = m.stats, ms = v => v.toFixed(1), parts = [];
     if (st.bound === 'cpu' || st.bound === 'gpu') parts.push(t('perf-diag-' + st.bound, { cpu: ms(st.avgCpuBusyMs), gpu: ms(st.avgGpuBusyMs) }));
-    else parts.push(t(st.avgCpuBusyMs == null || st.avgGpuBusyMs == null ? 'perf-diag-unknown-missing' : 'perf-diag-unknown-tie'));
+    else if (st.avgCpuBusyMs != null && st.avgGpuBusyMs != null) parts.push(t('perf-diag-unknown-tie'));
+    else parts.push(t(D.caps.fps === 'mangohud' ? 'perf-diag-unknown-mangohud' : 'perf-diag-unknown-missing'));
     const heat = m.heat || {}, temp = heat.cpuMax ?? null, tj = D.device.cpu?.tjmax ?? null;
     const al = first('thermal-alert-threshold'), alert = al && al.value !== '' ? +al.value : null;
     const known = alert != null && (tj != null || !!al.dataset.touched);
@@ -408,47 +440,140 @@
     return parts.join(' ');
   }
 
+  /* fps-cap sugerido por la última captura (core::suggest_fps_cap): hipótesis para probar con
+     «Medir», nunca se aplica sola; «estimado» si no se conocen los Hz del monitor. */
+  function perfCapNote(p) {
+    const s = p.last && p.last.fpsCap; if (!s) return '';
+    const msg = t(s.basis === 'refreshRate' ? 'perf-cap-hz' : 'perf-cap-low', { cap: s.cap, hz: s.refreshHz ?? '' });
+    return s.refreshHz == null ? `${msg} ${t('perf-cap-estimated')}` : msg;
+  }
+
   function perfSummary(m, p) {
-    if (!p.before) return '';
-    const b = p.before.stats[m.key];
-    if (!p.after) return t('perf-before', { value: m.fmt(b) });
-    const a = p.after.stats[m.key], d = b ? (a - b) / b * 100 : 0;
-    return t('perf-compare', { before: m.fmt(b), after: m.fmt(a), delta: `${d >= 0 ? '+' : ''}${d.toFixed(0)} %` });
+    if (!p.rows) return '';
+    const n = t('perf-captured', { a: p.a.length, b: p.b.length });
+    const c = (p.rows.find(r => r.metric === m.key) || {}).comparison;
+    if (!c) return `${n} · ${t('perf-ab-none')}`;
+    const pct = c.delta_pct == null ? '—' : `${signed(c.delta_pct)} %`;
+    return `${n} · ` + t('perf-ab-sum', { a: m.fmt(c.a.mean), b: m.fmt(c.b.mean), delta: pct, verdict: t((PERF_VERDICT[c.verdict] || [c.verdict])[0]) });
+  }
+
+  /* La espera o la captura se cortó con «Cancelar»: no es un error. */
+  const PERF_STOPPED = Symbol('perf-stopped');
+  const perfCheck = () => { if (S.perfStop) throw PERF_STOPPED; };
+
+  /* Espera `secs` mirando cada cuarto de segundo si se canceló, con la cuenta atrás visible. */
+  async function perfWait(secs, label) {
+    const end = Date.now() + secs * 1000;
+    for (;;) {
+      perfCheck();
+      const left = Math.ceil((end - Date.now()) / 1000);
+      if (left <= 0) return;
+      setText('.perfSum', t('perf-waiting', { label, left }));
+      await new Promise(r => setTimeout(r, 250));
+    }
+  }
+
+  /* Una captura que cuenta: espera, mide y, si el juego no estuvo siempre delante, se descarta
+     y se repite (como bench). Durante la captura se guarda la temperatura máxima de la CPU y el
+     % del nominal más bajo de su frecuencia (evento `sensors`), para el diagnóstico. */
+  async function perfCapture(g, s, label, step, steps) {
+    for (let attempt = 1; attempt <= PERF_ATTEMPTS; attempt++) {
+      await perfWait(PERF_SETTLE_S, label);
+      setText('.perfSum', t('perf-capturing', { label, s, step, steps }));
+      S.cap = { cpuMax: null, freqMin: null };
+      let r;
+      try { r = await api.measureFps(g.appid, s, D.device.refreshHz); if (r) r.heat = S.cap; } finally { S.cap = null; }
+      perfCheck();
+      if (!r) throw PERF_STOPPED;
+      if (r.focused == null) {
+        /* En este SO no se sabe la ventana en primer plano (Linux): la captura cuenta y se avisa
+           una vez por medición. */
+        if (!S.perf.focusUnchecked) { S.perf.focusUnchecked = true; toast(t('perf-focus-unchecked'), 8000); }
+        return r;
+      }
+      if (r.focused) return r;
+      toast(t('perf-unfocused', { attempt, max: PERF_ATTEMPTS }), 5000);
+    }
+    throw new Error(t('perf-unfocused-fail', { max: PERF_ATTEMPTS }));
+  }
+
+  async function perfSummarize() {
+    const p = S.perf;
+    if (!p.a.length && !p.b.length) return;
+    p.rows = await api.benchSummary(p.a.map(x => x.stats), p.b.map(x => x.stats));
+  }
+
+  /* «Cancelar» (el propio botón de Medir mientras mide): corta la espera o la captura en curso;
+     measure() restaura el equipo al salir. */
+  function stopMeasure() {
+    if (S.perfStop) return;
+    S.perfStop = true;
+    setText('.perfSum', t('perf-stopping'));
+    api.cancelMeasure().catch(err => console.warn('cancelar la medición:', err));
   }
 
   /*
-   * perf-measure: captura sin cambios, aplica lo marcado (como «Aplicar», con sus confirmaciones)
-   * y captura otra vez. Si no se aplica nada, se queda solo con el «antes».
+   * perf-measure, con el método de `framerush bench`: una captura de calentamiento sin cambios que
+   * no cuenta y `perf-rounds` rondas de A (restaurado) y B (lo marcado, aplicado como «Aplicar»,
+   * con sus confirmaciones) en la misma partida. Al terminar, cancelar o fallar, se restaura el
+   * equipo. El resumen compara cada métrica con su dispersión (bench_summary).
    */
   async function measure(btn) {
+    if (S.perfBusy) { stopMeasure(); return; }
     const g = D.games[S.game];
     if (!g || !g.running) { toast(t('perf-need-game')); return; }
-    /* Con cambios ya aplicados (p. ej. el perfil al abrir el juego) el «antes» no sería sin
-       optimizar: se avisa y se ofrece restaurar primero. */
+    /* Con cambios ya aplicados (p. ej. el perfil al abrir el juego) A no sería el equipo sin
+       cambios: se avisa y se ofrece restaurar primero. */
     const warn = $('.perfSess');
     if (S.hist.length || D.pendingSession) { warn.hidden = false; return; }
     warn.hidden = true;
     const s = +(first('perf-capture-window')?.value || 60);
-    /* Durante cada captura se guarda la temperatura máxima de la CPU y el % del nominal más bajo
-       de su frecuencia (evento `sensors`), para el diagnóstico. */
-    const step = async key => {
-      setText('.perfSum', t(key, { s }));
-      S.cap = { cpuMax: null, freqMin: null };
-      try { const r = await api.measureFps(g.appid, s); r.heat = S.cap; return r; } finally { S.cap = null; }
-    };
-    btn.disabled = true; S.perfBusy = true; S.perf = {};
+    const rounds = Math.max(2, Math.round(+(first('perf-rounds')?.value || 3)));
+    const steps = 2 * rounds + 1;
+    S.perfBusy = true; S.perfStop = false; S.perf = { a: [], b: [], rows: null, last: null };
+    /* Una sola sesión de PresentMon: el contador en vivo descansa durante toda la medición. */
+    followLive(); onFps(null);
+    btn.textContent = t('perf-stop');
+    toast(t('perf-start', { rounds, min: Math.ceil(steps * (PERF_SETTLE_S + s) / 60) }), 6000);
+    if (S.level === 3) toast(t('perf-extremo'), 6000);
+    renderPerf();
+    let error = null;
     try {
-      S.perf.before = await step('perf-before-running');
-      renderPerf();
-      if (!await apply()) { S.perfBusy = false; toast(t('perf-not-applied')); return; }
-      S.perf.after = await step('perf-after-running');
-      S.perfBusy = false;
-      toast(t('perf-done', { summary: perfSummary(perfMetric(), S.perf) }));
+      /* Calentamiento: el equipo está sin cambios (no hay sesión); la captura se tira. */
+      S.perf.last = await perfCapture(g, s, t('perf-side-warm'), 1, steps);
+      for (let round = 1; round <= rounds; round++) {
+        for (const side of ['a', 'b']) {
+          perfCheck();
+          if (side === 'a' && (S.hist.length || D.pendingSession)) {
+            if (!await revert()) throw new Error(t('perf-not-restored'));
+          }
+          if (side === 'b' && !await apply()) throw new Error(t('perf-not-applied'));
+          const label = t('perf-side-' + side, { round, rounds });
+          const r = await perfCapture(g, s, label, 2 * round + (side === 'b' ? 1 : 0), steps);
+          S.perf[side].push(r); S.perf.last = r;
+          await perfSummarize();
+          renderPerf();
+        }
+      }
     } catch (err) {
-      toast(t('perf-error', { error: String(err && err.message ? err.message : err) }));
-    } finally {
-      S.perfBusy = false; btn.disabled = false; renderPerf();
+      if (err !== PERF_STOPPED) error = err;
     }
+    /* Restaurar siempre: A tiene que quedar como el equipo sin cambios y no se deja nada aplicado. */
+    let restored = true;
+    if (S.hist.length || D.pendingSession) {
+      setText('.perfSum', t('perf-restoring'));
+      restored = !!await revert();
+    }
+    try { await perfSummarize(); } catch (err) { error = error || err; }
+    S.perfBusy = false; S.perfStop = false;
+    btn.textContent = t('medir');
+    followLive(); onFps(null);
+    renderPerf();
+    const summary = perfSummary(perfMetric(), S.perf);
+    if (!restored) toast(t('perf-restore-failed'), 8000);
+    else if (error) toast(t('perf-error', { error: String(error && error.message ? error.message : error) }), 8000);
+    else if (S.perf.b.length < rounds) toast(t('perf-cancelled', { summary: summary || t('perf-ab-none') }), 8000);
+    else toast(t('perf-done', { summary }), 8000);
   }
 
   /* ---------- Sesión ---------- */
@@ -599,14 +724,14 @@
     if (!r) return;
     if (!r.failed) S.released.push(id);
     if (!r.sessionOpen) { S.hist = []; D.pendingSession = null; }
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
   }
 
   async function limitRow(id) {
     const r = await run(t('verb-limit'), () => api.limitRow(id, S.level, keepAliveList()));
     if (!r) return;
     if (r.done) S.hist.push(r.done);
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
   }
 
   async function undo() {
@@ -614,7 +739,7 @@
     if (!r) return;
     S.hist.pop();
     if (!r.sessionOpen) { S.hist = []; D.pendingSession = null; }
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
   }
 
   async function revert() {
@@ -623,7 +748,7 @@
     S.watching = false;
     if (!r.sessionOpen) { S.hist = []; D.pendingSession = null; DS('restore-after-crash').forEach(x => { x.hidden = true; }); }
     S.released = [];
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
     /* perf-measure: el «antes» solo vale si no queda nada aplicado. */
     return !r.sessionOpen;
   }
@@ -653,7 +778,7 @@
     if (r) S.turbo = turbo && !!r.watching;
     if (S.turbo) armTurbo(null, false); /* ya vigila el juego: no hace falta el reintento */
     if (r && r.done) S.hist.push(r.done);
-    sess(); syncLimited();
+    sess(); syncLimited(); refreshPower();
     /* perf-measure: el «después» solo tiene sentido si algo se aplicó. */
     return !!(r && r.done);
   }
@@ -710,7 +835,7 @@
       report(resumedOnly ? t('exit-turbo') : t('exit-undone'), e.outcomes);
       if (!e.outcomes.sessionOpen) { S.hist = []; D.pendingSession = null; }
     }
-    S.released = []; sess(); syncLimited();
+    S.released = []; sess(); syncLimited(); refreshPower();
   }
 
   /* P4: Turbo pendiente en launch.rs; un fallo solo se registra (el juego se lanza igual). */
@@ -1037,8 +1162,25 @@
     });
   }
 
-  function onFps(v) {
-    setText('.fpsNow', v == null ? '—' : String(v));
+  /* Contador en vivo (evento `fps`): sigue el juego elegido, salvo mientras «Medir» captura. */
+  function followLive() {
+    const g = D.games[S.game];
+    api.liveFps(S.perfBusy || !g ? null : g.appid).catch(err => console.warn('FPS en vivo:', err));
+  }
+
+  /* Por qué no hay FPS en vivo (title del contador). */
+  function fpsHint(e) {
+    if (S.perfBusy) return t('fps-live-measuring');
+    const why = e ? e.reason : D.caps.fps ? 'no-game' : null;
+    if (why === 'error') return t('perf-error', { error: e.error || '' });
+    if (why === 'needs-admin') return t('fps-live-needs-admin', { button: ELEVATE_LABEL[D.os].replace(/^\S+ /, '') });
+    return why ? t('fps-live-' + why) : t('perf-unavailable');
+  }
+
+  function onFps(e) {
+    const v = e && e.fps != null ? e.fps : null;
+    $$('.fpsNow').forEach(x => { x.innerHTML = v == null ? `<span class="na">${t('unavailable')}</span>` : String(v); });
+    $$('.fps').forEach(x => { x.title = v == null ? fpsHint(e) : ''; });
     const sp = $('#spk'); if (!sp) return;
     if (v == null) { S.fps = []; sp.setAttribute('points', ''); return; }
     S.fps.push(v); if (S.fps.length > 60) S.fps.shift();

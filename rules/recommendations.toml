@@ -4,8 +4,14 @@
 # `title_en` y `steps_en` son la versión en inglés (la GUI en inglés); sin ellos se usa la española.
 # Fuentes: proyecto de referencia CS2-FPS-Boost, LEEME.md, «Lo que tienes que hacer a mano»
 # (las de NVIDIA y jugar enchufado) y las páginas de soporte de AMD e Intel (investigación
-# 2026-11-26, PLAN.md §6). Sin fuente todavía: el software de cada fabricante del equipo (falta
-# cómo detectarlo) y los pasos de Intel Arc (no se distingue una Arc de una integrada).
+# 2026-11-26, PLAN.md §6). Sin fuente todavía: los pasos de Intel Arc (no se distingue una Arc
+# de una integrada).
+#
+# Software del fabricante del portátil (V27): se muestra si la app está instalada (`when.apps`,
+# subcadena del nombre que da Windows en las claves Uninstall o en los paquetes de la Store) y el
+# equipo es un portátil. Los nombres y los pasos salen de páginas oficiales de cada fabricante
+# (investigación 2026-11-30); Acer NitroSense/PredatorSense no entra todavía: no se pudo leer
+# una página oficial de Acer con los pasos.
 
 [[recommendation]]
 id = "play-plugged-in"
@@ -95,3 +101,73 @@ title_en = "Update the Intel driver"
 steps_en = ["Update the Intel drivers with Intel Driver & Support Assistant (intel.com/content/www/us/en/support/detect.html)."]
 when = { os = ["windows"], gpu_vendor = "intel" }
 source = "Intel, Driver & Support Assistant"
+
+[[recommendation]]
+id = "asus-armoury-crate-mode"
+title = "ASUS Armoury Crate: modo Turbo"
+steps = [
+    "Armoury Crate → pantalla de inicio → modo de funcionamiento (abajo): Turbo da el máximo rendimiento con más temperatura y ruido; Performance es el equilibrio para el uso normal.",
+    "Turbo necesita el cargador original enchufado a la pared: con batería o cargando por USB-C puede no estar disponible.",
+]
+title_en = "ASUS Armoury Crate: Turbo mode"
+steps_en = [
+    "Armoury Crate → home page → operating mode (at the bottom): Turbo gives the most performance with higher temperatures and fan noise; Performance is the balanced everyday mode.",
+    "Turbo needs the original adapter plugged into the wall: on battery or charging over USB-C it may not be available.",
+]
+when = { os = ["windows"], laptop = true, apps = ["Armoury Crate"] }
+# rog.asus.com/articles/guides/armoury-crate-performance-modes-explained-silent-vs-performance-vs-turbo-vs-windows/
+# y asus.com/support/FAQ/1043747 (Armoury Crate, modos Windows/Silent/Performance/Turbo/Manual).
+source = "ASUS ROG, «Armoury Crate operating modes explained»"
+
+[[recommendation]]
+id = "lenovo-performance-mode"
+title = "Lenovo: modo Performance"
+steps = [
+    "Para jugar usa el modo de funcionamiento Performance: cámbialo en Lenovo Vantage o Lenovo Legion Zone, o con Fn + Q.",
+    "Con batería o con un adaptador de menos potencia que el original puede que no se pueda elegir Performance.",
+]
+title_en = "Lenovo: Performance mode"
+steps_en = [
+    "For gaming use the Performance operation mode: switch it in Lenovo Vantage or Lenovo Legion Zone, or with Fn + Q.",
+    "On battery or with an under-rated power adapter you may not be able to switch to Performance.",
+]
+when = { os = ["windows"], laptop = true, apps = ["Lenovo Vantage", "Legion Zone"] }
+# download.lenovo.com/pccbbs/pubs/legion5_15/html_en/EN/intro_operation_mode_legion.html
+source = "Lenovo, guía de usuario de Legion 5 («System operation modes»)"
+
+[[recommendation]]
+id = "msi-center-extreme-performance"
+title = "MSI Center: Extreme Performance"
+steps = ["En MSI Center elige el escenario Extreme Performance, el de más rendimiento para juegos exigentes."]
+title_en = "MSI Center: Extreme Performance"
+steps_en = ["In MSI Center pick the Extreme Performance scenario, the highest-performance one for demanding games."]
+when = { os = ["windows"], laptop = true, apps = ["MSI Center", "Dragon Center"] }
+# msi.com/support/technical_details/NB_%20SW_MSI_Center y
+# msi.com/support/technical_details/NB_SW_Dragon_Center (mismos escenarios en Dragon Center).
+source = "MSI, soporte técnico «MSI Center» (portátiles)"
+
+[[recommendation]]
+id = "hp-omen-performance-mode"
+title = "OMEN Gaming Hub: modo Performance"
+steps = ["En OMEN Gaming Hub usa el modo Performance para partidas competitivas o juegos exigentes; Balanced es el modo de uso diario."]
+title_en = "OMEN Gaming Hub: Performance mode"
+steps_en = ["In OMEN Gaming Hub use Performance mode for competitive play or demanding games; Balanced is the everyday mode."]
+when = { os = ["windows"], laptop = true, apps = ["OMEN Gaming Hub"] }
+# hp.com/gb-en/tech-takes/gaming/how-to/omen-power-states-sleep-performance-guide.html
+source = "HP Tech Takes, «OMEN power states guide»"
+
+[[recommendation]]
+id = "dell-alienware-thermal-mode"
+title = "Alienware Command Center: modo térmico"
+steps = [
+    "Alienware Command Center → HOME → icono Thermal → elige el modo.",
+    "Full Speed (y, algo menos, Performance) mantiene el turbo de la CPU más tiempo a cambio de más ruido de ventilador. Los modos disponibles cambian según el modelo.",
+]
+title_en = "Alienware Command Center: thermal mode"
+steps_en = [
+    "Alienware Command Center → HOME → Thermal icon → pick the mode.",
+    "Full Speed (and, a bit less, Performance) keeps the CPU turbo longer at the cost of more fan noise. The available modes depend on the model.",
+]
+when = { os = ["windows"], laptop = true, apps = ["Alienware Command Center"] }
+# dell.com/support/kbdoc/en-us/000189990 (Alienware m15 R6, modos térmicos en AWCC).
+source = "Dell, artículo 000189990 (modos térmicos en Alienware Command Center)"

@@ -7,10 +7,12 @@
 //! lanza una ruta que mande el cliente.
 
 use crate::{FrameSample, PlatformError, Result};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
@@ -64,15 +66,8 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
         .spawn()
         .map_err(|e| PlatformError::Os(format!("lanzar PresentMon: {e}")))?;
     // Las dos salidas se leen en hilos para que ninguna llene su pipe y bloquee al proceso.
-    let read = |mut pipe: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut out = String::new();
-            let _ = pipe.read_to_string(&mut out);
-            out
-        })
-    };
-    let stdout = child.stdout.take().map(|p| read(Box::new(p)));
-    let stderr = child.stderr.take().map(|p| read(Box::new(p)));
+    let stdout = child.stdout.take().map(read_all);
+    let stderr = child.stderr.take().map(read_all);
     let deadline = Instant::now() + Duration::from_secs(u64::from(seconds)) + GRACE;
     let status = loop {
         match child.try_wait() {
@@ -86,13 +81,17 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
             Err(e) => return Err(PlatformError::Os(format!("esperar a PresentMon: {e}"))),
         }
     };
-    let join = |h: Option<std::thread::JoinHandle<String>>| {
-        h.and_then(|h| h.join().ok()).unwrap_or_default()
-    };
+    let join = |h: Option<JoinHandle<String>>| h.and_then(|h| h.join().ok()).unwrap_or_default();
     let (stdout, stderr) = (join(stdout), join(stderr));
     if status.success() {
-        return Ok(parse(&stdout, pid));
+        Ok(parse(&stdout, pid))
+    } else {
+        Err(failure(status, &stderr))
     }
+}
+
+/// El error de una sesión de PresentMon que terminó mal, con su línea `error:` de `stderr`.
+fn failure(status: ExitStatus, stderr: &str) -> PlatformError {
     // Mensaje de PresentMon 2.6.0 sin privilegios (probado el 2026-11-29): «error: failed to
     // start trace session: access denied.»
     let detail = stderr
@@ -102,78 +101,292 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
         .trim()
         .to_owned();
     if stderr.to_ascii_lowercase().contains("access denied") {
-        Err(PlatformError::AccessDenied(format!("PresentMon: {detail}")))
+        PlatformError::AccessDenied(format!("PresentMon: {detail}"))
     } else {
-        Err(PlatformError::Os(format!(
-            "PresentMon ({status}): {detail}"
-        )))
+        PlatformError::Os(format!("PresentMon ({status}): {detail}"))
     }
 }
 
-/// Fotogramas de `pid` en el CSV de PresentMon: `MsBetweenPresents` y, si están, `MsCPUBusy` y
-/// `MsGPUBusy` (columnas por defecto de la consola 2.6.0, README-ConsoleApplication.md). Si el
-/// proceso tiene varias cadenas de intercambio (`SwapChainAddress`), se queda con la que más
-/// fotogramas tiene: la del juego. Las filas sin frametime (`NA`) no cuentan; un `NA` en CPU o
-/// GPU deja solo ese dato en `None`.
-fn parse(csv: &str, pid: u32) -> Vec<FrameSample> {
-    let mut lines = csv.lines();
-    let Some(header) = lines.next() else {
-        return Vec::new();
+/// Lee `pipe` entero en otro hilo, para que no se llene y bloquee a PresentMon.
+fn read_all(mut pipe: impl Read + Send + 'static) -> JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = pipe.read_to_string(&mut out);
+        out
+    })
+}
+
+/// Sesión continua de PresentMon para el contador de FPS en vivo: sin `--timed`, con la salida
+/// CSV por stdout leída línea a línea en otro hilo (PresentMon 2.6.0 hace `fflush` de cada fila
+/// cuando escribe en stdout, `PresentMon/CsvOutput.cpp`:
+/// <https://github.com/GameTechDev/PresentMon/blob/v2.6.0/PresentMon/CsvOutput.cpp>).
+///
+/// Termina sola al cerrarse el juego (`--terminate_on_proc_exit`). Soltarla la para: se mata
+/// el proceso y se cierra su sesión ETW con `--terminate_existing_session`, que si no quedaría
+/// abierta. Opciones de README-ConsoleApplication.md de la v2.6.0:
+/// <https://github.com/GameTechDev/PresentMon/blob/v2.6.0/README-ConsoleApplication.md>.
+#[derive(Debug)]
+pub(crate) struct Live {
+    child: Child,
+    exe: PathBuf,
+    session: String,
+    stream: Arc<Mutex<Stream>>,
+    reader: Option<JoinHandle<()>>,
+    stderr: Option<JoinHandle<String>>,
+    /// PresentMon ya terminó: no hay nada que parar.
+    ended: bool,
+}
+
+impl Live {
+    /// Empieza a medir `pid`. Que no haya permiso para la sesión ETW se sabe después, en
+    /// [`Live::take`]: PresentMon arranca y termina con «access denied».
+    pub(crate) fn start(exe: &Path, pid: u32) -> Result<Self> {
+        // Nombre distinto del de `run` («Medir» y `bench`): el `--stop_existing_session` de una
+        // no cierra la otra.
+        let session = format!("FrameRush-live-{}", std::process::id());
+        let mut child = Command::new(exe)
+            .args(["--process_id", &pid.to_string()])
+            .arg("--terminate_on_proc_exit")
+            // Las mismas columnas que `run` (ver allí por qué sin `--v2_metrics`).
+            .args(["--output_stdout", "--no_console_stats"])
+            .args(["--session_name", &session])
+            .arg("--stop_existing_session")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| PlatformError::Os(format!("lanzar PresentMon: {e}")))?;
+        let stream = Arc::new(Mutex::new(Stream::new(pid)));
+        let reader = child.stdout.take().map(|out| {
+            let stream = Arc::clone(&stream);
+            std::thread::spawn(move || {
+                for line in BufReader::new(out).lines() {
+                    let Ok(line) = line else { return };
+                    match stream.lock() {
+                        Ok(mut s) => s.push(&line),
+                        Err(_) => return,
+                    }
+                }
+            })
+        });
+        let stderr = child.stderr.take().map(read_all);
+        Ok(Self {
+            child,
+            exe: exe.to_owned(),
+            session,
+            stream,
+            reader,
+            stderr,
+            ended: false,
+        })
+    }
+
+    /// Los fotogramas de la cadena principal desde la última llamada. `None` si PresentMon
+    /// terminó bien (el juego se cerró); error si terminó mal (`AccessDenied` sin permiso para
+    /// la sesión ETW).
+    pub(crate) fn take(&mut self) -> Result<Option<Vec<FrameSample>>> {
+        if self.ended {
+            return Ok(None);
+        }
+        let status = self
+            .child
+            .try_wait()
+            .map_err(|e| PlatformError::Os(format!("esperar a PresentMon: {e}")))?;
+        let Some(status) = status else {
+            return self
+                .stream
+                .lock()
+                .map(|mut s| Some(s.take()))
+                .map_err(|_| PlatformError::Os("lectura de PresentMon rota".into()));
+        };
+        self.ended = true;
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+        let stderr = self
+            .stderr
+            .take()
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+        if status.success() {
+            Ok(None)
+        } else {
+            Err(failure(status, &stderr))
+        }
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        if self.ended || matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        stop_session(&self.exe, &self.session);
+    }
+}
+
+/// Cuánto se espera a que `--terminate_existing_session` cierre la sesión.
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Cierra la sesión ETW `session` que deja abierta un PresentMon matado.
+fn stop_session(exe: &Path, session: &str) {
+    let child = Command::new(exe)
+        .args(["--session_name", session])
+        .arg("--terminate_existing_session")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+    let Ok(mut child) = child else {
+        return;
     };
-    let cols: Vec<&str> = header.trim().split(',').collect();
-    let at = |name: &str| cols.iter().position(|c| *c == name);
-    let (Some(pid_col), Some(chain_col), Some(ms_col)) = (
-        at("ProcessID"),
-        at("SwapChainAddress"),
-        at("MsBetweenPresents"),
-    ) else {
-        return Vec::new();
-    };
-    // Opcionales: sin ellas el fotograma sigue valiendo, sin el dato de CPU o GPU.
-    let (cpu_col, gpu_col) = (at("MsCPUBusy"), at("MsGPUBusy"));
-    let app_first = cols.first() == Some(&"Application");
-    let pid = pid.to_string();
-    let mut chains: Vec<(String, Vec<FrameSample>)> = Vec::new();
-    for line in lines {
+    let deadline = Instant::now() + STOP_TIMEOUT;
+    while matches!(child.try_wait(), Ok(None)) {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Columnas del CSV de PresentMon que se leen: `MsBetweenPresents` y, si están, `MsCPUBusy` y
+/// `MsGPUBusy` (columnas por defecto de la consola 2.6.0, README-ConsoleApplication.md).
+#[derive(Debug, Clone)]
+struct Columns {
+    len: usize,
+    pid: usize,
+    chain: usize,
+    ms: usize,
+    /// Opcionales: sin ellas el fotograma sigue valiendo, sin el dato de CPU o GPU.
+    cpu: Option<usize>,
+    gpu: Option<usize>,
+    app_first: bool,
+}
+
+impl Columns {
+    /// Las columnas de la cabecera; `None` si falta alguna de las obligatorias.
+    fn new(header: &str) -> Option<Self> {
+        let cols: Vec<&str> = header.trim().split(',').collect();
+        let at = |name: &str| cols.iter().position(|c| *c == name);
+        Some(Self {
+            len: cols.len(),
+            pid: at("ProcessID")?,
+            chain: at("SwapChainAddress")?,
+            ms: at("MsBetweenPresents")?,
+            cpu: at("MsCPUBusy"),
+            gpu: at("MsGPUBusy"),
+            app_first: cols.first() == Some(&"Application"),
+        })
+    }
+
+    /// `(PID, cadena de intercambio, fotograma)` de una fila. Las filas sin frametime (`NA`) no
+    /// cuentan; un `NA` en CPU o GPU deja solo ese dato en `None`.
+    fn row<'a>(&self, line: &'a str) -> Option<(&'a str, &'a str, FrameSample)> {
         let fields: Vec<&str> = line.trim().split(',').collect();
         // PresentMon no entrecomilla: una coma en el nombre del proceso (la primera columna)
         // desplaza el resto.
-        let Some(extra) = fields.len().checked_sub(cols.len()) else {
-            continue;
-        };
-        if extra > 0 && !app_first {
-            continue;
+        let extra = fields.len().checked_sub(self.len)?;
+        if extra > 0 && !self.app_first {
+            return None;
         }
         let get = |i: usize| fields.get(if i == 0 { 0 } else { i + extra }).copied();
-        if get(pid_col) != Some(pid.as_str()) {
-            continue;
-        }
         let number = |col: Option<usize>| {
             col.and_then(get)
                 .and_then(|v| v.parse::<f64>().ok())
                 .filter(|v| v.is_finite())
         };
-        let Some(ms) = number(Some(ms_col)).filter(|v| *v > 0.0) else {
-            continue;
-        };
+        let ms = number(Some(self.ms)).filter(|v| *v > 0.0)?;
         let frame = FrameSample {
             frametime_ms: ms,
-            cpu_busy_ms: number(cpu_col).filter(|v| *v >= 0.0),
-            gpu_busy_ms: number(gpu_col).filter(|v| *v >= 0.0),
+            cpu_busy_ms: number(self.cpu).filter(|v| *v >= 0.0),
+            gpu_busy_ms: number(self.gpu).filter(|v| *v >= 0.0),
         };
-        let chain = get(chain_col).unwrap_or_default();
-        match chains.iter_mut().find(|(c, _)| c == chain) {
-            Some((_, frames)) => frames.push(frame),
-            None => chains.push((chain.to_owned(), vec![frame])),
+        Some((get(self.pid)?, get(self.chain).unwrap_or_default(), frame))
+    }
+}
+
+/// Fotogramas de `pid` en el CSV de PresentMon ([`Columns`]). Si el proceso tiene varias
+/// cadenas de intercambio (`SwapChainAddress`), se queda con la que más fotogramas tiene: la
+/// del juego.
+fn parse(csv: &str, pid: u32) -> Vec<FrameSample> {
+    let mut stream = Stream::new(pid);
+    for line in csv.lines() {
+        stream.push(line);
+    }
+    stream.take()
+}
+
+/// El CSV de PresentMon línea a línea (la primera es la cabecera): guarda los fotogramas de
+/// `pid` hasta que se piden con [`Stream::take`].
+#[derive(Debug)]
+struct Stream {
+    pid: String,
+    /// `None` hasta leer la cabecera, y si a la cabecera le faltan columnas.
+    cols: Option<Columns>,
+    header_read: bool,
+    /// Fotogramas de cada cadena desde que empezó la sesión, en el orden en que aparecen.
+    chains: Vec<(String, usize)>,
+    /// Fotogramas sin pedir y el índice de su cadena en `chains`.
+    pending: Vec<(usize, FrameSample)>,
+}
+
+impl Stream {
+    fn new(pid: u32) -> Self {
+        Self {
+            pid: pid.to_string(),
+            cols: None,
+            header_read: false,
+            chains: Vec::new(),
+            pending: Vec::new(),
         }
     }
-    // `max_by_key` se queda con el último empate; `rev` hace que gane la primera cadena vista.
-    chains
-        .into_iter()
-        .rev()
-        .max_by_key(|(_, frames)| frames.len())
-        .map(|(_, frames)| frames)
-        .unwrap_or_default()
+
+    fn push(&mut self, line: &str) {
+        if !self.header_read {
+            self.header_read = true;
+            self.cols = Columns::new(line);
+            return;
+        }
+        let Some((pid, chain, frame)) = self.cols.as_ref().and_then(|c| c.row(line)) else {
+            return;
+        };
+        if pid != self.pid {
+            return;
+        }
+        let i = match self.chains.iter().position(|(c, _)| c == chain) {
+            Some(i) => i,
+            None => {
+                self.chains.push((chain.to_owned(), 0));
+                self.chains.len() - 1
+            }
+        };
+        self.chains[i].1 += 1;
+        self.pending.push((i, frame));
+    }
+
+    /// Los fotogramas sin pedir de la cadena principal: la que más fotogramas lleva desde el
+    /// principio (en un empate, la primera vista). Los de las otras cadenas se descartan.
+    fn take(&mut self) -> Vec<FrameSample> {
+        // `max_by_key` se queda con el último empate; `rev` hace que gane la primera cadena vista.
+        let main = self
+            .chains
+            .iter()
+            .enumerate()
+            .rev()
+            .max_by_key(|(_, (_, n))| *n)
+            .map(|(i, _)| i);
+        std::mem::take(&mut self.pending)
+            .into_iter()
+            .filter(|(i, _)| Some(*i) == main)
+            .map(|(_, f)| f)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -273,6 +486,36 @@ mod tests {
     fn without_the_expected_columns_there_is_nothing() {
         assert!(parse("", 1).is_empty());
         assert!(parse("Application,ProcessID\ncs2.exe,1", 1).is_empty());
+    }
+
+    #[test]
+    fn the_stream_hands_out_each_frame_once_and_only_from_the_main_chain() {
+        let mut stream = Stream::new(42);
+        assert!(stream.take().is_empty());
+        stream.push(HEADER);
+        stream.push(&row("cs2.exe", 42, "0x1", "7.0"));
+        stream.push(&row("cs2.exe", 42, "0x2", "16.6"));
+        stream.push(&row("other.exe", 7, "0x1", "1.0"));
+        stream.push(&row("cs2.exe", 42, "0x1", "7.2"));
+        assert_eq!(frametimes(&stream.take()), vec![7.0, 7.2]);
+        assert!(stream.take().is_empty());
+        // La cadena principal cuenta desde el principio: 0x2 empata con 0x1 (3 y 3) y no le
+        // quita el sitio hasta que la supera.
+        for _ in 0..2 {
+            stream.push(&row("cs2.exe", 42, "0x2", "16.6"));
+        }
+        stream.push(&row("cs2.exe", 42, "0x1", "7.1"));
+        assert_eq!(frametimes(&stream.take()), vec![7.1]);
+        stream.push(&row("cs2.exe", 42, "0x2", "16.0"));
+        assert_eq!(frametimes(&stream.take()), vec![16.0]);
+    }
+
+    #[test]
+    fn a_stream_without_the_expected_columns_gives_nothing() {
+        let mut stream = Stream::new(1);
+        stream.push("Application,ProcessID");
+        stream.push("cs2.exe,1");
+        assert!(stream.take().is_empty());
     }
 
     #[test]
