@@ -1935,8 +1935,14 @@ fn native_device(_os: Os) -> DeviceProfile {
     device
 }
 
-/// En macOS aún no hay plataforma nativa: solo el SO.
-#[cfg(not(any(windows, target_os = "linux")))]
+/// Perfil del equipo con sysctl, Metal e IOKit (R8).
+#[cfg(target_os = "macos")]
+fn native_device(os: Os) -> DeviceProfile {
+    framerush_device::detect(&framerush_platform::MacosPlatform::new(), os)
+}
+
+/// En otros SO no hay plataforma nativa: solo el SO.
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn native_device(os: Os) -> DeviceProfile {
     DeviceProfile::undetected(os)
 }
