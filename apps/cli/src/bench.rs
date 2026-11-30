@@ -27,6 +27,7 @@ use framerush_platform::{
     FrameSample, GlobalHotkey, Helper, PlatformError, ProcessControl, ProcessInfo, Target, beep,
     scan_processes,
 };
+use framerush_sensors::{Kind, Reading, Sensor, SensorProvider};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -202,6 +203,8 @@ struct Bench {
     helper: Option<Helper>,
     trigger: Option<Trigger>,
     stop: Stop,
+    /// Sensores de la CPU entre captura y captura (`None` hasta la primera).
+    sensors: Option<CpuSensors>,
 }
 
 impl Bench {
@@ -261,8 +264,13 @@ impl Bench {
         }
     }
 
-    /// Captura y dice si `game` estuvo en primer plano en todas las muestras.
-    fn capture_focused(&mut self, game: &Target, seconds: u32) -> Result<(Vec<FrameSample>, bool)> {
+    /// Captura y dice si `game` estuvo en primer plano en todas las muestras y la frecuencia y
+    /// la temperatura medias de la CPU mientras tanto.
+    fn capture_focused(
+        &mut self,
+        game: &Target,
+        seconds: u32,
+    ) -> Result<(Vec<FrameSample>, bool, CpuAverages)> {
         let stop = Arc::new(AtomicBool::new(false));
         let watching = Arc::clone(&stop);
         let pid = game.pid;
@@ -278,20 +286,127 @@ impl Bench {
             }
             always
         });
+        // Los sensores se abren (si hace falta) en el hilo, para no retrasar el inicio de la
+        // captura tras la tecla. Se reabren si el helper llegó después y alguna fuente (la
+        // temperatura del EC, por ejemplo) solo se lee con admin.
+        let elevated = self.helper.is_some();
+        let ready = self.sensors.take().filter(|s| s.complete || !elevated);
+        let helper = self.helper.clone();
+        let sampling = Arc::clone(&stop);
+        let sampler = std::thread::spawn(move || {
+            let sensors = ready.unwrap_or_else(|| CpuSensors::open(helper));
+            sample_cpu(sensors, &sampling)
+        });
         let frames = self.capture(game, seconds);
         stop.store(true, Ordering::Relaxed);
         let focused = watcher
             .join()
             .map_err(|_| anyhow!("falló la vigilancia del primer plano"))?;
-        Ok((frames?, focused))
+        // Si el muestreo falla, la captura vale igual: la CPU sale como «—».
+        let cpu = match sampler.join() {
+            Ok((sensors, cpu)) => {
+                self.sensors = Some(sensors);
+                cpu
+            }
+            Err(_) => CpuAverages::default(),
+        };
+        Ok((frames?, focused, cpu))
     }
 }
 
-/// Lo medido: las estadísticas de cada captura de A y de B.
+/// Cada cuánto se leen los sensores durante una captura (PDH no admite menos de 1 s).
+const SENSOR_EVERY: Duration = Duration::from_secs(1);
+
+/// Fuentes de sensores abiertas; `complete` = no falta ninguna que pida admin.
+struct CpuSensors {
+    providers: Vec<Box<dyn SensorProvider>>,
+    complete: bool,
+}
+
+impl CpuSensors {
+    /// Las fuentes del equipo; con `helper`, también las que piden admin.
+    fn open(helper: Option<Helper>) -> Self {
+        let sources = match &helper {
+            Some(helper) => framerush_sensors::detect_elevated(helper.clone()),
+            None => framerush_sensors::detect(),
+        };
+        Self {
+            complete: helper.is_some() || sources.needs_admin.is_empty(),
+            providers: sources.providers,
+        }
+    }
+
+    fn read(&mut self) -> Vec<Sensor> {
+        self.providers.iter_mut().flat_map(|p| p.read()).collect()
+    }
+}
+
+/// Lee los sensores cada [`SENSOR_EVERY`] hasta `done` y da las medias de la CPU.
+fn sample_cpu(mut sensors: CpuSensors, done: &AtomicBool) -> (CpuSensors, CpuAverages) {
+    // La frecuencia de PDH es la media desde la lectura anterior, que puede ser de antes de la
+    // captura (el calentamiento o el otro lado): esa primera lectura se descarta.
+    sensors.read();
+    let mut points = vec![];
+    loop {
+        let next = Instant::now() + SENSOR_EVERY;
+        while !done.load(Ordering::Relaxed) && Instant::now() < next {
+            std::thread::sleep(TICK);
+        }
+        if done.load(Ordering::Relaxed) {
+            break;
+        }
+        points.push(cpu_point(&sensors.read()));
+    }
+    (sensors, CpuAverages::of(&points))
+}
+
+/// Una lectura de la CPU: (MHz, °C). De cada tipo vale el primer sensor con lectura (las fuentes
+/// vienen en orden de preferencia).
+fn cpu_point(sensors: &[Sensor]) -> (Option<f64>, Option<f64>) {
+    let first = |kind: Kind| {
+        sensors
+            .iter()
+            .filter(|s| s.kind == kind)
+            .find_map(|s| match s.reading {
+                Some(Reading::Mhz { value, .. }) => Some(f64::from(value)),
+                Some(Reading::Celsius(c)) if c.is_finite() => Some(f64::from(c)),
+                _ => None,
+            })
+    };
+    (first(Kind::CpuFrequency), first(Kind::CpuTemperature))
+}
+
+/// Medias de la CPU durante una captura; `None` = el sensor no dio ninguna lectura.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct CpuAverages {
+    mhz: Option<f64>,
+    celsius: Option<f64>,
+}
+
+impl CpuAverages {
+    fn of(points: &[(Option<f64>, Option<f64>)]) -> Self {
+        let mean = |values: Vec<f64>| {
+            (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+        };
+        Self {
+            mhz: mean(points.iter().filter_map(|p| p.0).collect()),
+            celsius: mean(points.iter().filter_map(|p| p.1).collect()),
+        }
+    }
+}
+
+/// Una captura: sus fotogramas y la CPU mientras duró.
+#[derive(Debug, Clone, Copy)]
+struct Capture {
+    frames: FrameStats,
+    cpu: CpuAverages,
+}
+
+/// Lo medido: cada captura de A y de B.
 #[derive(Debug, Default)]
 struct Captures {
-    a: Vec<FrameStats>,
-    b: Vec<FrameStats>,
+    a: Vec<Capture>,
+    b: Vec<Capture>,
 }
 
 pub(super) fn bench(args: &BenchArgs) -> Result<()> {
@@ -352,6 +467,7 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
         helper: None,
         trigger,
         stop,
+        sensors: None,
     };
     let mut captures = Captures::default();
     // Una captura corta antes de empezar: si PresentMon pide admin, el UAC sale ahora y no a
@@ -440,12 +556,12 @@ fn rounds(
                         .context("B no aplica nada: no hay nada que comparar")?;
                 }
             }
-            let stats = measure(session, args, game)?;
-            println!("{side:?} ronda {round}: {}", capture_line(&stats));
-            tracing::info!(game = %game.name, round, side = ?side, ?stats, "captura de bench");
+            let capture = measure(session, args, game)?;
+            println!("{side:?} ronda {round}: {}", capture_line(&capture));
+            tracing::info!(game = %game.name, round, side = ?side, ?capture, "captura de bench");
             match side {
-                Side::A => captures.a.push(stats),
-                Side::B => captures.b.push(stats),
+                Side::A => captures.a.push(capture),
+                Side::B => captures.b.push(capture),
             }
         }
     }
@@ -453,7 +569,7 @@ fn rounds(
 }
 
 /// Espera `--warmup` y captura; si el juego no estuvo en primer plano, se descarta y se repite.
-fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<FrameStats> {
+fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<Capture> {
     for attempt in 1..=MAX_ATTEMPTS {
         println!("Esperando {} s antes de medir…", args.warmup);
         session.stop.sleep(Duration::from_secs(args.warmup))?;
@@ -467,7 +583,7 @@ fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<
         if !interrupted && game_gone(&game.target) {
             return Err(GameClosed.into());
         }
-        let (frames, focused) = captured?;
+        let (frames, focused, cpu) = captured?;
         if session.trigger.is_some() {
             let _ = beep(BEEP_DONE.0, BEEP_DONE.1);
         }
@@ -478,12 +594,13 @@ fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<
             tracing::warn!(game = %game.name, attempt, "captura de bench descartada: sin foco");
             continue;
         }
-        return framerush_core::sample_stats(&frames).with_context(|| {
+        let frames = framerush_core::sample_stats(&frames).with_context(|| {
             format!(
                 "PresentMon no registró ningún fotograma de {} en {} s",
                 game.name, args.seconds
             )
-        });
+        })?;
+        return Ok(Capture { frames, cpu });
     }
     bail!(
         "el juego no estuvo en primer plano en {MAX_ATTEMPTS} capturas seguidas: deja el juego \
@@ -498,37 +615,46 @@ fn side_name(side: Side, level: Level) -> String {
     }
 }
 
-/// Una captura en una línea: FPS, lows, tirones y, si PresentMon los dio, ms de CPU y GPU ocupada.
-fn capture_line(s: &FrameStats) -> String {
-    let busy = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |v| format!("{v:.1} ms"));
+/// Una captura en una línea: FPS, lows, tirones, ms de CPU y GPU ocupada si PresentMon los dio,
+/// y la frecuencia y la temperatura medias de la CPU si hay sensor («—» si no).
+fn capture_line(c: &Capture) -> String {
+    let s = &c.frames;
+    let value = |v: Option<f64>, digits: usize, unit: &str| {
+        v.map_or_else(|| "—".to_owned(), |v| format!("{v:.digits$} {unit}"))
+    };
     format!(
         "FPS medio {:.1} · 1 % low {:.1} · 0,1 % low {:.1} · tirones {} · CPU ocupada {} · \
-         GPU ocupada {}",
+         GPU ocupada {} · CPU {} · CPU {}",
         s.avg_fps,
         s.low1_fps,
         s.low01_fps,
         s.stutters,
-        busy(s.avg_cpu_busy_ms),
-        busy(s.avg_gpu_busy_ms)
+        value(s.avg_cpu_busy_ms, 1, "ms"),
+        value(s.avg_gpu_busy_ms, 1, "ms"),
+        value(c.cpu.mhz, 0, "MHz"),
+        value(c.cpu.celsius, 1, "°C")
     )
 }
 
 /// Los valores de una métrica en todas las capturas de un lado; `None` si falta en alguna.
-fn metric(v: &[FrameStats], f: impl Fn(&FrameStats) -> Option<f64>) -> Option<Vec<f64>> {
+fn metric(v: &[Capture], f: impl Fn(&Capture) -> Option<f64>) -> Option<Vec<f64>> {
     v.iter().map(f).collect()
 }
 
 /// Tabla final: cada métrica con media ± sd de cada lado, Δ y veredicto.
 fn print_summary(captures: &Captures, level: Level) {
-    type Pick = fn(&FrameStats) -> Option<f64>;
+    type Pick = fn(&Capture) -> Option<f64>;
     // (etiqueta, más es mejor, valor)
-    let rows: [(&str, bool, Pick); 6] = [
-        ("FPS medio", true, |s| Some(s.avg_fps)),
-        ("1 % low", true, |s| Some(s.low1_fps)),
-        ("0,1 % low", true, |s| Some(s.low01_fps)),
-        ("Tirones", false, |s| Some(s.stutters as f64)),
-        ("CPU ocupada ms", false, |s| s.avg_cpu_busy_ms),
-        ("GPU ocupada ms", false, |s| s.avg_gpu_busy_ms),
+    let rows: [(&str, bool, Pick); 8] = [
+        ("FPS medio", true, |c| Some(c.frames.avg_fps)),
+        ("1 % low", true, |c| Some(c.frames.low1_fps)),
+        ("0,1 % low", true, |c| Some(c.frames.low01_fps)),
+        ("Tirones", false, |c| Some(c.frames.stutters as f64)),
+        ("CPU ocupada ms", false, |c| c.frames.avg_cpu_busy_ms),
+        ("GPU ocupada ms", false, |c| c.frames.avg_gpu_busy_ms),
+        // Más frecuencia sostenida es menos throttling.
+        ("CPU MHz", true, |c| c.cpu.mhz),
+        ("CPU °C", false, |c| c.cpu.celsius),
     ];
     println!(
         "
@@ -554,7 +680,7 @@ Resultado ({} capturas A, {} B; B = nivel {level})",
     }
     println!(
         "Tirón: un fotograma que tarda más de {STUTTER_FACTOR} veces la mediana de su captura. \
-         En tirones y ms ocupados, menos es mejor."
+         En tirones, ms ocupados y °C, menos es mejor; CPU MHz y °C son medias de cada captura."
     );
 }
 
@@ -592,6 +718,7 @@ fn verdict_name(v: Verdict) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use framerush_sensors::Label;
 
     #[test]
     fn only_f1_to_f11_are_accepted_as_hotkey() {
@@ -651,5 +778,79 @@ mod tests {
             "{msg}"
         );
         assert!(msg.contains("parcial"), "{msg}");
+    }
+
+    fn sensor(kind: Kind, reading: Option<Reading>) -> Sensor {
+        Sensor {
+            id: format!("{kind:?}"),
+            label: Label::Named(format!("{kind:?}")),
+            kind,
+            reading,
+        }
+    }
+
+    #[test]
+    fn cpu_point_takes_the_first_reading_of_each_kind_and_never_zero() {
+        let sensors = [
+            sensor(Kind::GpuTemperature, Some(Reading::Celsius(80.0))),
+            sensor(Kind::CpuTemperature, None),
+            sensor(Kind::CpuTemperature, Some(Reading::Celsius(71.5))),
+            sensor(Kind::CpuTemperature, Some(Reading::Celsius(60.0))),
+            sensor(
+                Kind::CpuFrequency,
+                Some(Reading::Mhz {
+                    value: 3400,
+                    percent_of_nominal: Some(110),
+                }),
+            ),
+        ];
+        assert_eq!(cpu_point(&sensors), (Some(3400.0), Some(71.5)));
+        assert_eq!(
+            cpu_point(&[sensor(
+                Kind::CpuTemperature,
+                Some(Reading::Celsius(f32::NAN))
+            )]),
+            (None, None)
+        );
+        assert_eq!(cpu_point(&[]), (None, None));
+    }
+
+    #[test]
+    fn cpu_averages_skip_missing_points_and_stay_none_without_data() {
+        let avg = CpuAverages::of(&[
+            (Some(3000.0), Some(70.0)),
+            (Some(3400.0), None),
+            (None, Some(80.0)),
+        ]);
+        assert_eq!(avg.mhz, Some(3200.0));
+        assert_eq!(avg.celsius, Some(75.0));
+        assert_eq!(CpuAverages::of(&[]), CpuAverages::default());
+        assert_eq!(CpuAverages::of(&[(None, None)]).mhz, None);
+    }
+
+    #[test]
+    fn a_capture_line_shows_cpu_mhz_and_celsius_or_a_dash() {
+        let frames = framerush_core::sample_stats(&[FrameSample {
+            frametime_ms: 10.0,
+            cpu_busy_ms: None,
+            gpu_busy_ms: None,
+        }])
+        .unwrap();
+        let with = Capture {
+            frames,
+            cpu: CpuAverages {
+                mhz: Some(3412.4),
+                celsius: Some(71.26),
+            },
+        };
+        let line = capture_line(&with);
+        assert!(line.contains("CPU 3412 MHz · CPU 71.3 °C"), "{line}");
+        let without = Capture {
+            frames,
+            cpu: CpuAverages::default(),
+        };
+        let line = capture_line(&without);
+        assert!(line.ends_with("CPU — · CPU —"), "{line}");
+        assert!(!line.contains("0 MHz"), "{line}");
     }
 }
