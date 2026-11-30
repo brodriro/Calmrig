@@ -5,6 +5,7 @@
 mod bench;
 pub mod defaults;
 mod engine;
+mod fps_cap;
 mod frozen;
 mod journal;
 mod model;
@@ -22,6 +23,7 @@ pub use engine::{
     LOWERED_PRIORITY, OnProgress, Outcome, Progress, RefreshRate, Report, ReportLine, StatusLine,
     describe, status_lines,
 };
+pub use fps_cap::{CapBasis, FpsCapSuggestion, NoFpsCap, game_refresh_hz, suggest_fps_cap};
 pub use framerush_platform::Lang;
 pub use frozen::foreign_frozen;
 pub use journal::{Change, Entry, EntryStatus, FileStore, Journal, JournalError, JournalStore};
