@@ -787,7 +787,18 @@ fn foreground_exe() -> Option<PathBuf> {
         .map(|t| t.exe_path)
 }
 
-#[cfg(not(windows))]
+/// macOS: la ventana delantera de la capa normal de CoreGraphics (`macos/foreground.rs`).
+#[cfg(target_os = "macos")]
+fn foreground_exe() -> Option<PathBuf> {
+    use framerush_platform::ProcessControl;
+    framerush_platform::MacosPlatform::new()
+        .foreground()
+        .ok()
+        .flatten()
+        .map(|t| t.exe_path)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn foreground_exe() -> Option<PathBuf> {
     None
 }
