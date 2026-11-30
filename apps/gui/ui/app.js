@@ -32,13 +32,14 @@
   const RISK = { low: [t('risk-low'), 1], medium: [t('risk-medium'), 2], high: [t('risk-high'), 3] };
   const LV = { normal: 1, agresivo: 2, extremo: 3 };
   const LV_NAME = ['', t('level-normal'), t('level-agresivo'), t('level-extremo')];
-  const LV_NOTE = ['', t('level-note-normal'), t('level-note-agresivo'), t('level-note-extremo')];
+  /* Lo que hace cada nivel depende del SO: en Linux no hay «FrameRush Max», Hz, HAGS ni VBS. */
+  const lvNote = l => t(`level-note-${['', 'normal', 'agresivo', 'extremo'][l]}${D.os === 'lin' ? '-lin' : ''}`);
   const DEFAULT_LEVEL = 2; /* Agresivo (PLAN §3, valores por defecto) */
   /* Ajustes que requieren reinicio (SETTINGS §4.7). */
   const REBOOT = { hags: 'HAGS', 'vbs-hvci-off': t('reboot-vbs-off'), 'timer-resolution': t('reboot-timer') };
   /* run-as-admin: W y L según SETTINGS.md; la etiqueta de macOS no está definida (pendiente). */
   const ELEVATE_LABEL = { win: t('elevate-win'), lin: t('elevate-lin'), mac: t('elevate-mac') };
-  const RT_API = { lin: ' (SCHED_RR)' };
+  const RT_API = { lin: ' (nice −20)' };
   const FPS_SOURCE = { presentmon: 'PresentMon (ETW)', mangohud: t('fps-source-mangohud') };
   const GPU_NOTE = { write: t('gpu-note-write'), info: t('gpu-note-info') };
   const POWER_BACKEND = { win: t('power-backend-win'), lin: 'power-profiles-daemon', mac: 'pmset' };
@@ -147,7 +148,7 @@
     /* Lo que viene marcado lo decide el plan de core para cada nivel. */
     D.processes.forEach((p, i) => { S.chk[i] = p.checked[l - 1] && !locked(p); });
     $$('[data-l]').forEach(b => b.classList.toggle('on', +b.dataset.l === l));
-    $$('.lvNote').forEach(n => { n.textContent = LV_NOTE[l]; n.dataset.lv = l; });
+    $$('.lvNote').forEach(n => { n.textContent = lvNote(l); n.dataset.lv = l; });
     const pw = D.device.power;
     S.plan = pw ? pw.forLevel[l - 1] : null;
     $$('.row[data-min]').forEach(r => {
