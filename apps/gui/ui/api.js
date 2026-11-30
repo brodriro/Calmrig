@@ -32,11 +32,21 @@
       return () => stop();
     },
 
-    /* FPS: aún no hay medición (PresentMon / MangoHud llegan en M4), así que siempre null. */
+    /*
+     * Evento `fps` (M3): cada segundo, con el juego de liveFps en marcha, { fps, reason, error }.
+     * fps = FPS medios del último segundo; null = "No disponible" (nunca 0) y reason dice por qué:
+     * no-game, no-presentmon, needs-admin, measuring, starting, no-frames o error (con error).
+     * Llama antes a cb(null): hasta el primer evento no hay dato (en Linux y macOS no llega
+     * ninguno todavía). Devuelve la función para dejar de escuchar.
+     */
     onFps(cb) {
+      let stop = () => {};
       cb(null);
-      return () => {};
+      if (inTauri) T.event.listen('fps', e => cb(e.payload)).then(un => { stop = un; });
+      return () => stop();
     },
+    /* Juego (appid) del contador en vivo; null deja de medir (p. ej. mientras «Medir» captura). */
+    liveFps(appid) { return inTauri ? T.core.invoke('live_fps', { appid: appid ?? null, lang: lang() }) : Promise.resolve(); },
 
     /*
      * apply({ level, rows, settings, powerPlan, game, autoRevert }), undo() y revert(): informe

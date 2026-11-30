@@ -248,6 +248,7 @@
       setText('.adAc', g.adapter.anticheat ? t('adapter-anticheat', { name: g.adapter.anticheat }) : '');
     }
     device();
+    followLive();
   }
 
   /* ---------- DeviceProfile → opciones, defaults y visibilidad (R8, P15) ---------- */
@@ -511,6 +512,8 @@
     const rounds = Math.max(2, Math.round(+(first('perf-rounds')?.value || 3)));
     const steps = 2 * rounds + 1;
     S.perfBusy = true; S.perfStop = false; S.perf = { a: [], b: [], rows: null, last: null };
+    /* Una sola sesión de PresentMon: el contador en vivo descansa durante toda la medición. */
+    followLive(); onFps(null);
     btn.textContent = t('perf-stop');
     toast(t('perf-start', { rounds, min: Math.ceil(steps * (PERF_SETTLE_S + s) / 60) }), 6000);
     if (S.level === 3) toast(t('perf-extremo'), 6000);
@@ -545,6 +548,7 @@
     try { await perfSummarize(); } catch (err) { error = error || err; }
     S.perfBusy = false; S.perfStop = false;
     btn.textContent = t('medir');
+    followLive(); onFps(null);
     renderPerf();
     const summary = perfSummary(perfMetric(), S.perf);
     if (!restored) toast(t('perf-restore-failed'), 8000);
@@ -1139,8 +1143,25 @@
     });
   }
 
-  function onFps(v) {
-    setText('.fpsNow', v == null ? '—' : String(v));
+  /* Contador en vivo (evento `fps`): sigue el juego elegido, salvo mientras «Medir» captura. */
+  function followLive() {
+    const g = D.games[S.game];
+    api.liveFps(S.perfBusy || !g ? null : g.appid).catch(err => console.warn('FPS en vivo:', err));
+  }
+
+  /* Por qué no hay FPS en vivo (title del contador). */
+  function fpsHint(e) {
+    if (S.perfBusy) return t('fps-live-measuring');
+    const why = e ? e.reason : D.caps.fps ? 'no-game' : null;
+    if (why === 'error') return t('perf-error', { error: e.error || '' });
+    if (why === 'needs-admin') return t('fps-live-needs-admin', { button: ELEVATE_LABEL[D.os].replace(/^\S+ /, '') });
+    return why ? t('fps-live-' + why) : t('perf-unavailable');
+  }
+
+  function onFps(e) {
+    const v = e && e.fps != null ? e.fps : null;
+    $$('.fpsNow').forEach(x => { x.innerHTML = v == null ? `<span class="na">${t('unavailable')}</span>` : String(v); });
+    $$('.fps').forEach(x => { x.title = v == null ? fpsHint(e) : ''; });
     const sp = $('#spk'); if (!sp) return;
     if (v == null) { S.fps = []; sp.setAttribute('points', ''); return; }
     S.fps.push(v); if (S.fps.length > 60) S.fps.shift();
