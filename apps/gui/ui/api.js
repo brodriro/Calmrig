@@ -21,7 +21,9 @@
     },
 
     /*
-     * Evento `sensors` a 1 Hz: lista de { id, label, source, kind, value, unit, target }.
+     * Evento `sensors` a 1 Hz: lista de { id, label, fan, fanNumber, source, kind, value, unit,
+     * target, percentOfNominal }. kind: cpu, gpu, fan o cpu-freq (unit mhz y, si la fuente lo
+     * da, percentOfNominal = % del nominal).
      * value null = "No disponible"; nunca se convierte en 0. Devuelve la función para dejar de escuchar.
      */
     onSensors(cb) {

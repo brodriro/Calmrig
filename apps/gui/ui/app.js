@@ -855,18 +855,21 @@
   }
 
   /* ---------- Sensores y FPS (eventos) ---------- */
-  const fmtSensor = s => (s.value == null ? t('unavailable') : s.unit === 'c' ? Math.round(s.value) + ' °C' : s.unit === 'pct' ? Math.round(s.value) + ' %' : Math.round(s.value).toLocaleString(I18N.lang) + ' rpm');
+  const fmtSensor = s => (s.value == null ? t('unavailable') : s.unit === 'c' ? Math.round(s.value) + ' °C' : s.unit === 'pct' ? Math.round(s.value) + ' %'
+    : Math.round(s.value).toLocaleString(I18N.lang) + (s.unit === 'mhz' ? ' MHz' : ' rpm'));
 
   /* Etiqueta en el idioma de la interfaz: el backend solo da el nombre del hardware. */
   const sensorLabel = s => !s.fan ? s.label : s.fanNumber != null ? t('fan-label-n', { device: s.label, n: s.fanNumber }) : t('fan-label', { device: s.label });
 
-  /* Filas de ventiladores: se rehacen solo si cambia la lista de sensores. */
-  function renderFans(fans) {
-    const ids = fans.map(f => f.id).join('|');
+  /* Filas de temperatura, frecuencia de la CPU (si hay fuente) y ventiladores: se rehacen solo si
+     cambia la lista de sensores. */
+  function renderFans(fans, freq) {
+    const ids = [freq ? freq.id : '', ...fans.map(f => f.id)].join('|');
     if (ids === S.fanIds) return;
     S.fanIds = ids;
     DS('sensor-fans').forEach(e => {
       e.innerHTML = '<div class="fan"><span>CPU</span><div class="b"><i data-meter="cpu"></i></div><span class="v" data-temp="cpu"></span></div>' +
+        (freq ? '<div class="fan"><span data-freq-label></span><div class="b"></div><span class="v" data-freq></span></div>' : '') +
         '<div class="fan"><span>GPU</span><div class="b"><i data-meter="gpu"></i></div><span class="v" data-temp="gpu"></span></div>' +
         fans.map((f, i) => `<div class="fan"><span title="${esc(sensorLabel(f))}">${esc(sensorLabel(f))}</span><div class="b" data-fanbar="${i}"></div><span class="v" data-fan="${i}"></span></div>`).join('');
     });
@@ -912,7 +915,16 @@
     const pick = k => list.find(s => s.kind === k && s.value != null) || list.find(s => s.kind === k);
     const fans = list.filter(s => s.kind === 'fan');
     const temps = {};
-    renderFans(fans);
+    /* cpu-freq: MHz y, si la fuente lo da, % del nominal; sin lectura, «No disponible». */
+    const freq = pick('cpu-freq');
+    renderFans(fans, freq);
+    if (freq) {
+      $$('[data-freq]').forEach(e => { e.className = 'v' + (freq.value == null ? ' na' : ''); e.textContent = fmtSensor(freq); });
+      $$('[data-freq-label]').forEach(e => {
+        e.textContent = freq.value != null && freq.percentOfNominal != null ? t('cpu-freq-label-pct', { device: freq.label, pct: freq.percentOfNominal }) : t('cpu-freq-label', { device: freq.label });
+        e.title = t('cpu-freq-title');
+      });
+    }
     ['cpu', 'gpu'].forEach(k => {
       const s = pick(k), temp = s && s.value != null ? Math.round(s.value) : null;
       const c = temp == null ? null : temp >= a ? 'bad' : temp >= w ? 'warn' : 'ok';
