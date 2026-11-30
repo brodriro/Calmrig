@@ -1,7 +1,8 @@
 //! Qué fuentes de sensores tiene el equipo. El orden es el de preferencia: NVML (y hwmon en
 //! Linux), después el EC de los portátiles gaming de Acer en Windows, el driver PawnIO para la
-//! temperatura de la CPU si nada la da y, como último recurso y solo si nada da ventiladores, el
-//! tacómetro de la GPU por NVAPI. En Windows se añade al
+//! temperatura de la CPU si nada la da, los ventiladores de la placa por el Super I/O (PawnIO) si
+//! nada los da y, como último recurso y solo si nada da ventiladores, el tacómetro de la GPU por
+//! NVAPI. En Windows se añade al
 //! final la frecuencia efectiva de la CPU por PDH (sin admin).
 
 use crate::{Kind, NvidiaGpus, SensorProvider};
@@ -14,6 +15,9 @@ const ACER_EC: &str = "EC Acer";
 /// Nombre de la fuente del driver PawnIO.
 #[cfg(windows)]
 const PAWNIO: &str = "PawnIO";
+/// Nombre de la fuente de los ventiladores de la placa (Super I/O con PawnIO).
+#[cfg(windows)]
+const SUPER_IO: &str = "Super I/O";
 
 /// Proveedores del equipo y nombres de todas las fuentes consultadas, encontraran algo o no
 /// (para explicar en la UI por qué falta un sensor).
@@ -79,9 +83,23 @@ fn detect_with(#[cfg(windows)] platform: framerush_platform::WindowsPlatform) ->
         if !has(&mut providers, Kind::CpuTemperature) {
             checked.push(PAWNIO);
             match platform.pawnio_cpu_temperature() {
-                Ok(_) => providers.push(Box::new(PawnIoCpu { platform })),
+                Ok(_) => providers.push(Box::new(PawnIoCpu {
+                    platform: platform.clone(),
+                })),
                 Err(AccessDenied(_)) => needs_admin.push(PAWNIO),
                 // Sin el driver, sin los módulos o con una CPU que no admiten.
+                Err(_) => {}
+            }
+        }
+        if !has(&mut providers, Kind::Fan) {
+            checked.push(SUPER_IO);
+            match platform.pawnio_board_fans() {
+                Ok(fans) => providers.push(Box::new(BoardFans {
+                    platform,
+                    inputs: fans.fans.iter().map(|(n, _)| *n).collect(),
+                })),
+                Err(AccessDenied(_)) => needs_admin.push(SUPER_IO),
+                // Sin el driver, sin `LpcIO.bin` o sin un Nuvoton admitido.
                 Err(_) => {}
             }
         }
@@ -203,6 +221,44 @@ impl SensorProvider for PawnIoCpu {
                 .flatten()
                 .map(Reading::Celsius),
         }]
+    }
+}
+
+/// Ventiladores de la placa por el Super I/O (Nuvoton NCT6779D–NCT6799D) con PawnIO. Las entradas
+/// son las que giraban al detectar el chip; si después falla la lectura, quedan sin valor.
+#[cfg(windows)]
+struct BoardFans {
+    platform: framerush_platform::WindowsPlatform,
+    inputs: Vec<u8>,
+}
+
+#[cfg(windows)]
+impl SensorProvider for BoardFans {
+    fn read(&mut self) -> Vec<Sensor> {
+        let fans = self
+            .platform
+            .pawnio_board_fans()
+            .map(|b| b.fans)
+            .unwrap_or_default();
+        self.inputs
+            .iter()
+            .map(|&n| Sensor {
+                id: format!("superio:fan{n}"),
+                label: Label::Fan {
+                    device: "Placa".into(),
+                    number: Some(u32::from(n)),
+                },
+                kind: Kind::Fan,
+                reading: fans
+                    .iter()
+                    .find(|(i, _)| *i == n)
+                    .and_then(|(_, rpm)| *rpm)
+                    .map(|value| Reading::Rpm {
+                        value: u32::from(value),
+                        target: false,
+                    }),
+            })
+            .collect()
     }
 }
 
