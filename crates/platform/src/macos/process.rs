@@ -18,7 +18,21 @@
 //!   se puede fijar un hilo a una CPU, solo dar pistas al planificador). No se simula:
 //!   `CapabilitySet::affinity` es `false`.
 //!
-//! Pendiente: `taskpolicy`/QoS y el helper con `SMAppService` para lo que pide root.
+//! - Lista y revalidación: `scan_processes` y `target_of` (`sysinfo`), que en macOS sacan el
+//!   arranque de `proc_pidinfo(PROC_PIDTBSDINFO)` (`pbi_start_tvsec`, en segundos) y la ruta de
+//!   `KERN_PROCARGS2` o, si falla, de `proc_pidpath`. No se llama a libproc desde aquí:
+//!   `libproc.h` dice «This header file contains private interfaces to obtain process
+//!   information. These interfaces are subject to change in future releases»
+//!   (<https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.h>).
+//!   Revalidar con otra fuente que la del scan haría que un mismo proceso no casara.
+//! - Primer plano: la lista de ventanas de CoreGraphics (`foreground.rs`).
+//! - `taskpolicy` (fondo de Darwin) no se aplica: taskpolicy(8) cambia otro proceso con
+//!   `-b`/`-B -p pid`, pero no hay forma documentada de leer si ya estaba en fondo, así que no
+//!   se puede guardar el estado previo en el journal ni revertirlo sin sacar del fondo a un
+//!   proceso que el sistema había puesto ahí. getpriority(2) solo documenta
+//!   `PRIO_DARWIN_PROCESS` para el propio proceso (`who` = 0).
+//!
+//! Pendiente: el helper con `SMAppService` para lo que pide root.
 
 #![allow(unsafe_code)]
 
