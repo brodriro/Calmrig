@@ -38,7 +38,7 @@ pub use linux::{
     steam_running_app, watch_hardware,
 };
 #[cfg(target_os = "macos")]
-pub use macos::{MacosPlatform, downloads_dir};
+pub use macos::{HardwareWatch, MacosPlatform, downloads_dir, watch_hardware};
 pub use os::Os;
 pub use process::{Priority, ProcessControl, ProcessInfo, StartTime, Target};
 pub use scan::scan_processes;

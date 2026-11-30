@@ -2,11 +2,13 @@
 
 mod cf;
 mod display;
+mod hardware;
 mod inventory;
 mod process;
 mod sysctl;
 mod system;
 
+pub use hardware::{HardwareWatch, watch_hardware};
 pub use process::MacosPlatform;
 use std::path::PathBuf;
 
