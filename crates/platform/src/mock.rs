@@ -127,6 +127,7 @@ impl MockPlatform {
                 cpu_percent: None,
                 own: Some(true),
                 framerush: false,
+                packaged: false,
             },
             priority: Priority::Normal,
             suspended: false,
@@ -134,6 +135,14 @@ impl MockPlatform {
             trims: 0,
         });
         target
+    }
+
+    /// Marca un proceso como app empaquetada (UWP/MSIX), o no.
+    pub fn set_packaged(&self, target: &Target, packaged: bool) {
+        let mut s = self.lock();
+        if let Some(p) = s.processes.iter_mut().find(|p| &p.info.target == target) {
+            p.info.packaged = packaged;
+        }
     }
 
     /// Añade un servicio con su estado.

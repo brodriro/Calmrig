@@ -42,6 +42,7 @@ pub use helper::{Helper, serve_helper};
 pub use hotkey::{GlobalHotkey, beep};
 pub(crate) use integrity::integrity_level;
 pub use nvapi::Nvapi;
+pub(crate) use package::has_package;
 pub use pdh::{CpuFrequency, CpuFrequencySample};
 pub use system_path::{add_to_system_path, remove_from_system_path};
 

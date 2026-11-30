@@ -12,7 +12,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, ThreadKind, Ui
 /// procesos se revalidan solo por PID y arranque. El uso de CPU necesita dos muestras y aquí
 /// queda en `None`. El dueño se compara con el de este proceso (SID en Windows, uid en Unix) y,
 /// en Windows, también el nivel de integridad: un proceso elevado no es propio. `framerush`
-/// marca este proceso y los que cuelgan de él.
+/// marca este proceso y los que cuelgan de él, y `packaged`, las apps UWP/MSIX (solo Windows).
 ///
 /// En Linux, `sysinfo` recorre también `/proc/<pid>/task` y devuelve cada hilo como una entrada
 /// más (el TID en el PID y `parent` = su proceso). Aquí se descartan: un hilo no es un proceso,
@@ -53,6 +53,7 @@ pub fn scan_processes() -> Result<Vec<ProcessInfo>> {
             cpu_percent: None,
             own: own(me.as_ref(), p.user_id(), my_level, pid.as_u32()),
             framerush: descends_from(&tree, pid.as_u32(), std::process::id()),
+            packaged: packaged(pid.as_u32()),
         })
         .collect();
     out.sort_by_key(|p| p.target.pid);
@@ -107,6 +108,17 @@ fn descends_from(tree: &HashMap<u32, (Option<u32>, u64)>, mut pid: u32, root: u3
     false
 }
 
+/// Identidad de paquete (UWP/MSIX) de Windows; los demás SO no la tienen.
+#[cfg(windows)]
+fn packaged(pid: u32) -> bool {
+    crate::windows::has_package(pid) == Some(true)
+}
+
+#[cfg(not(windows))]
+fn packaged(_pid: u32) -> bool {
+    false
+}
+
 /// Nivel de integridad de Windows; los demás SO no lo tienen.
 #[cfg(windows)]
 fn integrity_level(pid: u32) -> Option<u32> {
@@ -131,6 +143,7 @@ mod tests {
         assert!(found.memory_bytes > 0);
         assert_eq!(found.own, Some(true));
         assert!(found.framerush);
+        assert!(!found.packaged);
     }
 
     /// Un hijo cuenta; un proceso cuyo «padre» arrancó después (PID reutilizado) no.
