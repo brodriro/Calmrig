@@ -2,6 +2,9 @@
 //!
 //! El código `unsafe` o específico de un SO solo vive en este crate.
 
+// Conversión pura de lo que dan las APIs de macOS; se prueba también en los otros SO.
+#[cfg(any(test, target_os = "macos"))]
+mod apple;
 mod data;
 mod error;
 mod frame;

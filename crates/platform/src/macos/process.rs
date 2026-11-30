@@ -33,7 +33,7 @@ use std::io;
 use std::mem::size_of;
 use std::ptr;
 
-/// Plataforma macOS. Por ahora solo controla procesos (M5).
+/// Plataforma macOS: procesos (M5) e inventario, pantallas y energía (`system`).
 #[derive(Debug, Default)]
 pub struct MacosPlatform;
 

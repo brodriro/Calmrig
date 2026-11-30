@@ -1,6 +1,11 @@
 //! Implementaciones para macOS.
 
+mod cf;
+mod display;
+mod inventory;
 mod process;
+mod sysctl;
+mod system;
 
 pub use process::MacosPlatform;
 use std::path::PathBuf;
