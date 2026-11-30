@@ -51,7 +51,7 @@ const FN_NAME_LENGTH: usize = 32;
 const fn ctl_code(function: u32) -> u32 {
     (DEVICE_TYPE << 16) | (function << 2)
 }
-const IOCTL_PIO_LOAD_BINARY: u32 = ctl_code(0x821);
+pub(super) const IOCTL_PIO_LOAD_BINARY: u32 = ctl_code(0x821);
 const IOCTL_PIO_EXECUTE_FN: u32 = ctl_code(0x841);
 
 const MSR_IA32_TEMPERATURE_TARGET: u64 = 0x1A2;
@@ -197,10 +197,7 @@ fn amd_tctl(raw: u64) -> f32 {
 /// módulo, así que cada intento abre uno nuevo; el `main` del módulo de otro fabricante hace
 /// fallar la carga.
 fn open() -> Result<Session> {
-    let dir: PathBuf = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|d| d.join(MODULE_DIR)))
-        .ok_or_else(|| PlatformError::Os("PawnIO: no se pudo saber la carpeta del exe".into()))?;
+    let dir = module_dir()?;
     let mut any_module = false;
     for vendor in [Vendor::Intel, Vendor::Amd] {
         let Ok(blob) = std::fs::read(dir.join(vendor.module())) else {
@@ -225,7 +222,15 @@ fn open() -> Result<Session> {
     })
 }
 
-fn open_device() -> Result<OwnedHandle> {
+/// Carpeta `pawnio` junto al exe de este proceso, donde están los módulos.
+pub(super) fn module_dir() -> Result<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join(MODULE_DIR)))
+        .ok_or_else(|| PlatformError::Os("PawnIO: no se pudo saber la carpeta del exe".into()))
+}
+
+pub(super) fn open_device() -> Result<OwnedHandle> {
     let path: Vec<u16> = DEVICE.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: `path` es una cadena UTF-16 terminada en nulo que vive durante la llamada; el resto
     // de punteros son nulos, que `CreateFileW` admite.
@@ -255,8 +260,19 @@ fn open_device() -> Result<OwnedHandle> {
     Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
 }
 
+/// Ejecuta `name` del módulo cargado con `input`, para funciones sin salida.
+pub(super) fn execute_void(device: &OwnedHandle, name: &str, input: &[u64]) -> Result<()> {
+    ioctl(
+        device,
+        IOCTL_PIO_EXECUTE_FN,
+        &function_input(name, input)?,
+        &mut [],
+    )
+    .map(|_| ())
+}
+
 /// Ejecuta `name` del módulo cargado con `input` y devuelve su primera salida.
-fn execute(device: &OwnedHandle, name: &str, input: &[u64]) -> Result<u64> {
+pub(super) fn execute(device: &OwnedHandle, name: &str, input: &[u64]) -> Result<u64> {
     let buffer = function_input(name, input)?;
     let mut out = [0u8; 8];
     let read = ioctl(device, IOCTL_PIO_EXECUTE_FN, &buffer, &mut out)?;
@@ -282,7 +298,12 @@ fn function_input(name: &str, input: &[u64]) -> Result<Vec<u8>> {
 }
 
 /// `DeviceIoControl` síncrono; devuelve los bytes escritos en `out`.
-fn ioctl(device: &OwnedHandle, code: u32, input: &[u8], out: &mut [u8]) -> Result<usize> {
+pub(super) fn ioctl(
+    device: &OwnedHandle,
+    code: u32,
+    input: &[u8],
+    out: &mut [u8],
+) -> Result<usize> {
     let input_len = u32::try_from(input.len())
         .map_err(|_| PlatformError::Os("PawnIO: entrada demasiado grande".into()))?;
     let out_len = u32::try_from(out.len())

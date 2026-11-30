@@ -80,6 +80,8 @@ enum Request {
     Acer(AcerQuery),
     /// Temperatura de la CPU con PawnIO (solo lectura).
     CpuTemperature,
+    /// RPM de los ventiladores de la placa por el Super I/O con PawnIO (solo lectura).
+    BoardFans,
     /// Servicios de las reglas: detener durante la sesión y volver a arrancar.
     StopService(String),
     StartService(String),
@@ -135,6 +137,8 @@ enum Response {
     Ended,
     /// Temperatura en °C ([`Request::CpuTemperature`]); `None` si la lectura no es válida.
     Celsius(Option<f32>),
+    /// Ventiladores de la placa ([`Request::BoardFans`]).
+    BoardFans(super::BoardFans),
     Failed(String),
 }
 
@@ -293,6 +297,15 @@ impl Helper {
     pub(super) fn cpu_temperature(&self) -> Result<Option<f32>> {
         match self.exchange(&Request::CpuTemperature)? {
             Response::Celsius(c) => Ok(c),
+            other => Err(PlatformError::Os(format!(
+                "respuesta del helper: {other:?}"
+            ))),
+        }
+    }
+
+    pub(super) fn board_fans(&self) -> Result<super::BoardFans> {
+        match self.exchange(&Request::BoardFans)? {
+            Response::BoardFans(fans) => Ok(fans),
             other => Err(PlatformError::Os(format!(
                 "respuesta del helper: {other:?}"
             ))),
@@ -781,6 +794,12 @@ fn handle<
         Request::CpuTemperature => {
             return match super::pawnio::cpu_temperature() {
                 Ok(c) => Response::Celsius(c),
+                Err(e) => Response::Failed(e.to_string()),
+            };
+        }
+        Request::BoardFans => {
+            return match super::superio::board_fans() {
+                Ok(fans) => Response::BoardFans(fans),
                 Err(e) => Response::Failed(e.to_string()),
             };
         }

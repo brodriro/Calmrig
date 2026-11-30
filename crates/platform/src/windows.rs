@@ -33,6 +33,7 @@ mod power;
 mod presentmon;
 mod registry;
 mod service;
+mod superio;
 mod system_path;
 mod wmi;
 
@@ -45,6 +46,7 @@ pub(crate) use integrity::integrity_level;
 pub use nvapi::Nvapi;
 pub(crate) use package::has_package;
 pub use pdh::{CpuFrequency, CpuFrequencySample};
+pub use superio::BoardFans;
 pub use system_path::{add_to_system_path, remove_from_system_path};
 
 use registry::Hive;
@@ -189,6 +191,16 @@ impl WindowsPlatform {
     pub fn pawnio_cpu_temperature(&self) -> Result<Option<f32>> {
         match (pawnio::cpu_temperature(), &self.helper) {
             (Err(PlatformError::AccessDenied(_)), Some(helper)) => helper.cpu_temperature(),
+            (result, _) => result,
+        }
+    }
+
+    /// RPM de los ventiladores de la placa por el Super I/O (solo Nuvoton NCT6779D–NCT6799D,
+    /// módulo `superio`). `NotFound` sin el driver o sin `LpcIO.bin`; `Unsupported` sin un chip
+    /// admitido.
+    pub fn pawnio_board_fans(&self) -> Result<BoardFans> {
+        match (superio::board_fans(), &self.helper) {
+            (Err(PlatformError::AccessDenied(_)), Some(helper)) => helper.board_fans(),
             (result, _) => result,
         }
     }
