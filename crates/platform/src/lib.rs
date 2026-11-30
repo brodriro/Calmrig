@@ -11,6 +11,8 @@ mod lang;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(test, target_os = "linux"))]
+mod mangohud;
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
 mod os;
