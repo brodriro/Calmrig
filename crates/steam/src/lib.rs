@@ -2,7 +2,8 @@
 //!
 //! - [`locate`]: la carpeta de Steam del equipo (Windows, Linux y macOS).
 //! - [`installed_apps`]: los juegos de todas las bibliotecas, leídos de
-//!   `steamapps/libraryfolders.vdf` y de cada `steamapps/appmanifest_<appid>.acf`.
+//!   `steamapps/libraryfolders.vdf` y de cada `steamapps/appmanifest_<appid>.acf`, sin las
+//!   herramientas de Steam (Proton, Steam Linux Runtime).
 //! - [`detect`]: el juego en marcha (`RunningAppID` o el proceso en primer plano) y
 //!   [`game_processes`], sus procesos.
 //!
@@ -113,8 +114,8 @@ pub fn libraries(root: &Path) -> Result<Vec<PathBuf>> {
     }
 }
 
-/// Juegos de todas las bibliotecas, ordenados por `appid`. Una biblioteca que ya no existe (un
-/// disco desconectado) no es un error.
+/// Juegos de todas las bibliotecas, ordenados por `appid`, sin las herramientas de Steam
+/// (Proton y Steam Linux Runtime). Una biblioteca que ya no existe (un disco desconectado) no es un error.
 pub fn installed_apps(root: &Path) -> Result<Apps> {
     let mut out = Apps::default();
     for library in libraries(root)? {
@@ -136,6 +137,7 @@ pub fn installed_apps(root: &Path) -> Result<Apps> {
                 continue;
             }
             match read_manifest(&path, &steamapps) {
+                Ok(app) if is_tool(&app) => {}
                 Ok(app) => out.apps.push(app),
                 Err(e) => out.errors.push(e),
             }
@@ -144,6 +146,22 @@ pub fn installed_apps(root: &Path) -> Result<Apps> {
     out.apps.sort_by_key(|a| a.appid);
     out.apps.dedup_by_key(|a| a.appid);
     Ok(out)
+}
+
+/// appids de Steam Linux Runtime 1.0 (scout), 2.0 (soldier), 3.0 (sniper) y 4.0, según el README
+/// de Valve: <https://github.com/ValveSoftware/steam-runtime/blob/master/README.md>
+const STEAM_LINUX_RUNTIME: [u32; 4] = [1070560, 1391110, 1628350, 4183110];
+
+/// Una herramienta de Steam, no un juego: Steam Linux Runtime por su appid, o cualquier
+/// herramienta de compatibilidad (Proton) porque trae `toolmanifest.vdf` en su carpeta.
+///
+/// Fuente de `toolmanifest.vdf` (proyecto steamrt de Valve; «Each compatibility tool has a tool
+/// manifest, `toolmanifest.vdf`»):
+/// <https://gitlab.steamos.cloud/steamrt/steam-runtime-tools/-/blob/main/docs/steam-compat-tool-interface.md>
+///
+/// No cubre los redistributables comunes: su appid solo tiene fuente de la comunidad.
+fn is_tool(app: &App) -> bool {
+    STEAM_LINUX_RUNTIME.contains(&app.appid) || app.dir.join("toolmanifest.vdf").is_file()
 }
 
 fn is_manifest(path: &Path) -> bool {
@@ -235,6 +253,36 @@ mod tests {
             ]
         );
         assert_eq!(found.errors.len(), 1, "{:?}", found.errors);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn steam_tools_are_not_listed() {
+        let root = temp_steam("tools");
+        let steamapps = root.join("steamapps");
+        for (appid, name, dir) in [
+            (730, "Counter-Strike 2", "Counter-Strike Global Offensive"),
+            (
+                1628350,
+                "Steam Linux Runtime 3.0 (sniper)",
+                "SteamLinuxRuntime_sniper",
+            ),
+            (2805730, "Proton 9.0", "Proton 9.0"),
+        ] {
+            std::fs::write(
+                steamapps.join(format!("appmanifest_{appid}.acf")),
+                manifest(appid, name, dir),
+            )
+            .unwrap();
+        }
+        let proton = steamapps.join("common").join("Proton 9.0");
+        std::fs::create_dir_all(&proton).unwrap();
+        std::fs::write(proton.join("toolmanifest.vdf"), "\"manifest\" {}").unwrap();
+
+        let found = installed_apps(&root).unwrap();
+        let ids: Vec<u32> = found.apps.iter().map(|a| a.appid).collect();
+        assert_eq!(ids, [730]);
+        assert!(found.errors.is_empty(), "{:?}", found.errors);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
