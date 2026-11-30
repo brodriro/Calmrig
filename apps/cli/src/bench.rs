@@ -358,7 +358,8 @@ fn side_name(side: Side, level: Level) -> String {
 fn capture_line(s: &FrameStats) -> String {
     let busy = |ms: Option<f64>| ms.map_or_else(|| "—".to_owned(), |v| format!("{v:.1} ms"));
     format!(
-        "FPS medio {:.1} · 1 % low {:.1} · 0,1 % low {:.1} · tirones {} · CPU ocupada {} · GPU          ocupada {}",
+        "FPS medio {:.1} · 1 % low {:.1} · 0,1 % low {:.1} · tirones {} · CPU ocupada {} · \
+         GPU ocupada {}",
         s.avg_fps,
         s.low1_fps,
         s.low01_fps,
@@ -408,7 +409,8 @@ Resultado ({} capturas A, {} B; B = nivel {level})",
         println!("{}", summary_row(label, result));
     }
     println!(
-        "Tirón: un fotograma que tarda más de {STUTTER_FACTOR} veces la mediana de su captura.          En tirones y ms ocupados, menos es mejor."
+        "Tirón: un fotograma que tarda más de {STUTTER_FACTOR} veces la mediana de su captura. \
+         En tirones y ms ocupados, menos es mejor."
     );
 }
 
