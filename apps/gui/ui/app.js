@@ -353,6 +353,9 @@
     DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
     $('.perfNoise').hidden = !(p.before && p.after);
     renderPerfStats(p);
+    const diag = S.perfBusy ? '' : perfDiagnosis(p);
+    $('.perfDiag').hidden = !diag;
+    setText('.perfDiag', diag);
     if (S.perfBusy) return;
     setText('.perfSum', perfSummary(m, p) || t(D.caps.fps ? 'perf-none' : 'perf-unavailable'));
   }
@@ -383,6 +386,28 @@
     }).join('');
   }
 
+  /*
+   * Diagnóstico de la última captura: qué limita (`bound`), el calor de la CPU durante la captura
+   * y qué puede arreglar FrameRush. «Muy caliente» solo con un umbral del equipo: la temperatura
+   * de alerta cuando sale de TjMax o la fijó el usuario; si no, solo se da la temperatura.
+   */
+  function perfDiagnosis(p) {
+    const m = p.after || p.before; if (!m) return '';
+    const st = m.stats, ms = v => v.toFixed(1), parts = [];
+    if (st.bound === 'cpu' || st.bound === 'gpu') parts.push(t('perf-diag-' + st.bound, { cpu: ms(st.avgCpuBusyMs), gpu: ms(st.avgGpuBusyMs) }));
+    else parts.push(t(st.avgCpuBusyMs == null || st.avgGpuBusyMs == null ? 'perf-diag-unknown-missing' : 'perf-diag-unknown-tie'));
+    const heat = m.heat || {}, temp = heat.cpuMax ?? null, tj = D.device.cpu?.tjmax ?? null;
+    const al = first('thermal-alert-threshold'), alert = al && al.value !== '' ? +al.value : null;
+    const known = alert != null && (tj != null || !!al.dataset.touched);
+    if (temp == null) parts.push(t('perf-diag-temp-na'));
+    else if (known) parts.push(t(temp >= alert ? 'perf-diag-hot' : 'perf-diag-temp-ok', { temp, alert }));
+    else parts.push(t('perf-diag-temp', { temp }));
+    if (temp != null && tj != null) parts.push(t('perf-diag-tjmax', { tjmax: Math.round(tj) }));
+    if (heat.freqMin != null) parts.push(t('perf-diag-freq', { pct: heat.freqMin }));
+    parts.push(t('perf-diag-scope'));
+    return parts.join(' ');
+  }
+
   function perfSummary(m, p) {
     if (!p.before) return '';
     const b = p.before.stats[m.key];
@@ -404,7 +429,13 @@
     if (S.hist.length || D.pendingSession) { warn.hidden = false; return; }
     warn.hidden = true;
     const s = +(first('perf-capture-window')?.value || 60);
-    const step = async key => { setText('.perfSum', t(key, { s })); return api.measureFps(g.appid, s); };
+    /* Durante cada captura se guarda la temperatura máxima de la CPU y el % del nominal más bajo
+       de su frecuencia (evento `sensors`), para el diagnóstico. */
+    const step = async key => {
+      setText('.perfSum', t(key, { s }));
+      S.cap = { cpuMax: null, freqMin: null };
+      try { const r = await api.measureFps(g.appid, s); r.heat = S.cap; return r; } finally { S.cap = null; }
+    };
     btn.disabled = true; S.perfBusy = true; S.perf = {};
     try {
       S.perf.before = await step('perf-before-running');
@@ -966,6 +997,11 @@
       if (temp == null || temp < w) S.alerts[k] = false;
       else if (c === 'bad' && first('thermal-alerts')?.checked && !S.alerts[k]) { S.alerts[k] = true; raiseAlert(t('thermal-alert', { part: k.toUpperCase(), temp })); }
     });
+    if (S.cap) {
+      if (temps.cpu != null) S.cap.cpuMax = Math.max(S.cap.cpuMax ?? temps.cpu, temps.cpu);
+      const pct = freq && freq.value != null ? freq.percentOfNominal : null;
+      if (pct != null) S.cap.freqMin = Math.min(S.cap.freqMin ?? pct, pct);
+    }
     /* fan-stop-alert: un ventilador a 0 rpm con la CPU o la GPU en la temperatura de aviso o más. */
     const hot = ['cpu', 'gpu'].filter(k => temps[k] != null && temps[k] >= w).sort((x, y) => temps[y] - temps[x])[0];
     const stopped = fans.filter(f => f.value === 0);
@@ -1147,7 +1183,7 @@
     }
     /* Juegos de Steam del equipo; adaptadores y recomendaciones llegan en M4. */
     D.steamRecs = D.steamRecs || [];
-    Object.assign(S, { admin: D.elevated, game: Math.max(0, D.games.findIndex(g => g.running)), hist: [], rt: false, alerts: {}, rb: [], turbo: false, fps: [], lastSensors: null, fanIds: '', released: [], chk: [], stc: D.steamRecs.map(s => !!s.checked) });
+    Object.assign(S, { admin: D.elevated, game: Math.max(0, D.games.findIndex(g => g.running)), hist: [], rt: false, alerts: {}, rb: [], turbo: false, fps: [], lastSensors: null, cap: null, fanIds: '', released: [], chk: [], stc: D.steamRecs.map(s => !!s.checked) });
     waitHide();
     $$('[data-touched]').forEach(x => { delete x.dataset.touched; });
 
