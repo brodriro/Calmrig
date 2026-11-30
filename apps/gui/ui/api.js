@@ -21,7 +21,9 @@
     },
 
     /*
-     * Evento `sensors` a 1 Hz: lista de { id, label, source, kind, value, unit, target }.
+     * Evento `sensors` a 1 Hz: lista de { id, label, fan, fanNumber, source, kind, value, unit,
+     * target, percentOfNominal }. kind: cpu, gpu, fan o cpu-freq (unit mhz y, si la fuente lo
+     * da, percentOfNominal = % del nominal).
      * value null = "No disponible"; nunca se convierte en 0. Devuelve la función para dejar de escuchar.
      */
     onSensors(cb) {
@@ -80,6 +82,14 @@
      * `turbo-rescan` llega en cada re-escaneo con { outcomes | null, error | null }.
      */
     launchGame(appid) { return T.core.invoke('launch_game', { appid, lang: lang() }); },
+
+    /*
+     * «Medir» (perf-measure, It3.1): FPS del juego durante `seconds` con PresentMon.
+     * { stats: { frames, avgFps, low1Fps, low01Fps, avgFrametimeMs, stutters, avgCpuBusyMs,
+     * avgGpuBusyMs, bound }, stutterFactor, series: [igual, uno por segundo] }. avgCpuBusyMs y
+     * avgGpuBusyMs son null si PresentMon no los dio; bound es cpu, gpu o unknown.
+     */
+    measureFps(appid, seconds) { return T.core.invoke('measure_fps', { appid, seconds, lang: lang() }); },
 
     /*
      * P4 (la decisión vive en launch.rs): armTurbo marca el juego lanzado con «Jugar ahora» (null

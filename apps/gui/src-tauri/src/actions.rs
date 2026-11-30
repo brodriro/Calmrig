@@ -20,6 +20,7 @@ use std::time::Duration;
 const POWER_PLAN: &str = "power-plan";
 const CUSTOM_POWER_PLAN: &str = "custom-power-plan";
 const CSTATES_OFF: &str = "cstates-off";
+const CPU_BOOST_OFF: &str = "cpu-boost-off";
 const REFRESH_RATE_MAX: &str = "refresh-rate-max";
 /// Ajustes del exe del juego que llegan como ids de `settings`.
 const PERSISTENT_PRIORITY: &str = "game-priority-persistent";
@@ -317,6 +318,7 @@ pub fn apply(
         .cloned();
     // Solo dentro del plan propio (la UI lo desactiva sin él).
     let cstates_off = wanted(CSTATES_OFF) && custom_power_plan.is_some();
+    let cpu_boost_off = wanted(CPU_BOOST_OFF) && custom_power_plan.is_some();
     let refresh_rates: Vec<RefreshRate> = if wanted(REFRESH_RATE_MAX) {
         defaults::refresh_rate_max(level, &device)
             .into_iter()
@@ -428,6 +430,7 @@ pub fn apply(
             || id == GAME_CONFIG_LOCK
             || id == CUSTOM_POWER_PLAN
             || id == CSTATES_OFF
+            || id == CPU_BOOST_OFF
             || id == REFRESH_RATE_MAX
             || id == FSO_OFF
             || id == PERSISTENT_PRIORITY
@@ -450,6 +453,7 @@ pub fn apply(
         power_plan,
         custom_power_plan,
         cstates_off,
+        cpu_boost_off,
         refresh_rates,
         game_files,
         defender_exclusions,
@@ -667,6 +671,89 @@ fn adapter_files(
         ));
     }
     Ok(plan.writes)
+}
+
+/// Resultado de una captura de «Medir» (`perf-measure`, It3.1).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Measurement {
+    /// Incluye el 0,1 % low, los tirones, la CPU y GPU ocupadas y qué limita (`bound`).
+    stats: framerush_core::FrameStats,
+    /// Múltiplo de la mediana del frametime a partir del que un fotograma es un tirón.
+    stutter_factor: f64,
+    /// Un tramo por segundo, para el gráfico.
+    series: Vec<framerush_core::FrameStats>,
+}
+
+/// Mide el juego `appid` durante `seconds` con PresentMon. El proceso medido es, de los que
+/// están bajo la carpeta del juego, el que más memoria usa (PLAN.md, `perf-measure`). Sin
+/// privilegios para la sesión ETW pasa por el helper si está abierto.
+#[cfg(windows)]
+pub fn measure_fps(
+    appid: u32,
+    seconds: u32,
+    helper: Option<Elevated>,
+    lang: Lang,
+) -> Result<Measurement> {
+    let processes = framerush_platform::scan_processes().context(lang.pick(
+        "no se pudo listar los procesos",
+        "could not list the processes",
+    ))?;
+    let targets = game_targets(appid, &processes, lang)?;
+    let game = processes
+        .iter()
+        .filter(|p| targets.contains(&p.target))
+        .max_by_key(|p| p.memory_bytes)
+        .context(lang.pick("el juego no está abierto", "the game is not running"))?;
+    let elevated = helper.is_some();
+    let platform = match helper {
+        Some(h) => framerush_platform::WindowsPlatform::with_helper(h),
+        None => framerush_platform::WindowsPlatform::new(),
+    };
+    tracing::info!(game = %game.name, pid = game.target.pid, seconds, "medición de FPS");
+    let frames = platform
+        .capture_frames(&game.target, seconds)
+        .map_err(|e| match e {
+            PlatformError::AccessDenied(_) if !elevated => anyhow::anyhow!(lang.pick(
+                "medir los FPS pide admin: pulsa el botón de administrador y vuelve a medir",
+                "measuring FPS needs admin: press the administrator button and measure again",
+            )),
+            e => anyhow::anyhow!(e.message(lang)),
+        })?;
+    let stats = framerush_core::sample_stats(&frames).with_context(|| {
+        lang.pick(
+            format!(
+                "PresentMon no registró ningún fotograma de {} en {seconds} s",
+                game.name
+            ),
+            format!(
+                "PresentMon recorded no frames of {} in {seconds} s",
+                game.name
+            ),
+        )
+    })?;
+    let series = framerush_core::sample_windows(&frames, 1000.0);
+    // FPS de cada segundo, para ver en el log si una caída es al principio o dura toda la captura.
+    let per_second: Vec<u32> = series.iter().map(|s| s.avg_fps.round() as u32).collect();
+    tracing::info!(?stats, ?per_second, "medición de FPS hecha");
+    Ok(Measurement {
+        stats,
+        stutter_factor: framerush_core::STUTTER_FACTOR,
+        series,
+    })
+}
+
+#[cfg(not(windows))]
+pub fn measure_fps(
+    _appid: u32,
+    _seconds: u32,
+    _helper: Option<Elevated>,
+    lang: Lang,
+) -> Result<Measurement> {
+    anyhow::bail!(lang.pick(
+        "medir los FPS solo está implementado en Windows por ahora",
+        "measuring FPS is only implemented on Windows for now",
+    ))
 }
 
 /// Watchdog: el juego se cerró y se deshace lo de sesión (lo persistente queda hasta

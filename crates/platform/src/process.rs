@@ -35,6 +35,10 @@ pub struct ProcessInfo {
     /// Es FrameRush: este proceso o uno que cuelga de él (el WebView2 de la GUI, el helper).
     /// Nunca entra en el plan.
     pub framerush: bool,
+    /// App empaquetada (UWP/MSIX): el proceso tiene identidad de paquete. Windows gestiona su
+    /// suspensión y FrameRush no la congela. `false` si no la tiene, si no se sabe (no se pudo
+    /// abrir el proceso) o en Linux y macOS, que no tienen paquetes de este tipo.
+    pub packaged: bool,
 }
 
 /// Prioridad de CPU, de menor a mayor.

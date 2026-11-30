@@ -42,6 +42,7 @@ mod tests {
             cpu_percent: None,
             own: Some(true),
             framerush: false,
+            packaged: false,
         }
     }
 

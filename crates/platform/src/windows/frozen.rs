@@ -12,14 +12,12 @@
 //! un proceso solo se devuelve si `GetPackageFullName` dice `APPMODEL_ERROR_NO_PACKAGE` (sin
 //! identidad de paquete). Si no se puede abrir el proceso para preguntarlo, tampoco cuenta.
 
+use super::package::has_package;
 use crate::{PlatformError, Result};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use windows_sys::Wdk::System::SystemInformation::{
     NtQuerySystemInformation, SystemProcessInformation,
 };
-use windows_sys::Win32::Foundation::{APPMODEL_ERROR_NO_PACKAGE, STATUS_INFO_LENGTH_MISMATCH};
-use windows_sys::Win32::Storage::Packaging::Appx::GetPackageFullName;
-use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::Foundation::STATUS_INFO_LENGTH_MISMATCH;
 use windows_sys::Win32::System::WindowsProgramming::{
     SYSTEM_PROCESS_INFORMATION, SYSTEM_THREAD_INFORMATION,
 };
@@ -38,7 +36,7 @@ pub(super) fn suspended_pids() -> Result<Vec<u32>> {
     let data = system_processes()?;
     let mut pids = vec![];
     for (pid, threads) in parse(&data)? {
-        if all_suspended(&threads) && unpackaged(pid) {
+        if all_suspended(&threads) && has_package(pid) == Some(false) {
             pids.push(pid);
         }
     }
@@ -131,24 +129,6 @@ fn read<T: Copy>(bytes: &[u8], offset: usize) -> Result<T> {
     // SAFETY: `offset..offset + size_of::<T>()` está dentro de `bytes` (comprobado arriba), `T`
     // es una estructura C sin invariantes (`Copy`) y `read_unaligned` no exige alineación.
     Ok(unsafe { bytes.as_ptr().add(offset).cast::<T>().read_unaligned() })
-}
-
-/// `true` si el proceso no tiene identidad de paquete. `false` si la tiene o no se sabe.
-fn unpackaged(pid: u32) -> bool {
-    // SAFETY: OpenProcess no toma punteros; devuelve null si falla.
-    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if raw.is_null() {
-        return false;
-    }
-    // SAFETY: `raw` es un handle recién abierto y solo lo cierra este `OwnedHandle`.
-    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
-    let mut len = 0u32;
-    // SAFETY: con longitud 0 y búfer null solo pregunta; `len` es local.
-    let code =
-        unsafe { GetPackageFullName(process.as_raw_handle(), &mut len, std::ptr::null_mut()) };
-    // Con paquete devuelve ERROR_INSUFFICIENT_BUFFER (pide el nombre); cualquier otro código
-    // tampoco confirma que no lo tenga.
-    code == APPMODEL_ERROR_NO_PACKAGE
 }
 
 #[cfg(test)]

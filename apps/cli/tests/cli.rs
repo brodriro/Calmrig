@@ -434,6 +434,38 @@ fn cstates_off_rides_on_the_custom_plan_at_extremo() {
     assert!(!framerush_in(&dir, &args).0);
 }
 
+/// `cpu-boost-off` va dentro del plan propio y es opt-in en todos los niveles: desmarcado salvo
+/// con `--include`, y sin plan propio (Normal o `--exclude custom-power-plan`) no se acepta.
+#[cfg(windows)]
+#[test]
+fn cpu_boost_off_is_opt_in_inside_the_custom_plan() {
+    let dir = temp_dir("cpu-boost-off");
+    for level in ["agresivo", "extremo"] {
+        let (ok, stdout) = framerush_in(&dir, &["plan", "--level", level]);
+        assert!(ok);
+        assert!(stdout.contains("[ ] cpu-boost-off"), "{stdout}");
+        let args = ["apply", "--level", level, "--include", "cpu-boost-off"];
+        let (ok, stdout) = framerush_in(&dir, &args);
+        assert!(ok);
+        assert!(stdout.contains("[x] cpu-boost-off"), "{stdout}");
+    }
+    let (ok, stdout) = framerush_in(&dir, &["plan", "--level", "normal"]);
+    assert!(ok);
+    assert!(!stdout.contains("cpu-boost-off"), "{stdout}");
+    let args = ["apply", "--level", "normal", "--include", "cpu-boost-off"];
+    assert!(!framerush_in(&dir, &args).0);
+    let args = [
+        "apply",
+        "--level",
+        "extremo",
+        "--include",
+        "cpu-boost-off",
+        "--exclude",
+        "custom-power-plan",
+    ];
+    assert!(!framerush_in(&dir, &args).0);
+}
+
 /// `refresh-rate-max` lo marca el nivel: no se puede añadir con `--include`.
 #[test]
 fn refresh_rate_max_is_set_by_the_level() {

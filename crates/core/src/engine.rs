@@ -13,7 +13,8 @@ use crate::journal::{Change, Entry, EntryStatus, Journal, JournalError, JournalS
 use crate::protected::is_protected;
 use crate::{Action, Lang, MemoryOp, PlanItem, Scope, Subject};
 use framerush_platform::{
-    DefenderExclusion, Platform, PlatformError, PowerPlan, Priority, Target, Tweak,
+    CustomPlanOptions, DefenderExclusion, Platform, PlatformError, PowerPlan, Priority, Target,
+    Tweak,
 };
 use std::path::Path;
 
@@ -81,6 +82,9 @@ pub struct ApplyRequest<'a> {
     /// `cstates-off`: el plan propio se crea con los C-states desactivados (solo CA). Sin
     /// `custom_power_plan` no hace nada.
     pub cstates_off: bool,
+    /// `cpu-boost-off`: el plan propio se crea con el turbo de la CPU desactivado (CA y CC),
+    /// para bajar la temperatura. Sin `custom_power_plan` no hace nada.
+    pub cpu_boost_off: bool,
     /// Frecuencias que se ponen durante la sesión, una por monitor.
     pub refresh_rates: Vec<RefreshRate>,
     /// Config del juego que escribe su adaptador (persistente).
@@ -263,23 +267,24 @@ pub fn describe(change: &Change, lang: Lang) -> String {
             format!("{display} refresh rate to {applied} Hz"),
         ),
         Change::CustomPowerPlan {
-            base, cpu_idle_off, ..
+            base,
+            cpu_idle_off,
+            cpu_boost_off,
+            ..
         } => {
             let base = &base.name;
-            match (lang, *cpu_idle_off) {
-                (Lang::Es, false) => {
-                    format!("plan de energía «{CUSTOM_POWER_PLAN_NAME}» (sobre «{base}»)")
-                }
-                (Lang::Es, true) => format!(
-                    "plan de energía «{CUSTOM_POWER_PLAN_NAME}» (sobre «{base}», C-states desactivados)"
-                ),
-                (Lang::En, false) => {
-                    format!("power plan “{CUSTOM_POWER_PLAN_NAME}” (based on “{base}”)")
-                }
-                (Lang::En, true) => format!(
-                    "power plan “{CUSTOM_POWER_PLAN_NAME}” (based on “{base}”, C-states off)"
-                ),
-            }
+            let extras: String = [
+                cpu_idle_off.then(|| lang.pick("C-states desactivados", "C-states off")),
+                cpu_boost_off.then(|| lang.pick("turbo de la CPU desactivado", "CPU boost off")),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|e| format!(", {e}"))
+            .collect();
+            lang.pick(
+                format!("plan de energía «{CUSTOM_POWER_PLAN_NAME}» (sobre «{base}»{extras})"),
+                format!("power plan “{CUSTOM_POWER_PLAN_NAME}” (based on “{base}”{extras})"),
+            )
         }
     }
 }
@@ -407,15 +412,28 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
         let batch = journal.last_batch().map_or(1, |b| b + 1);
         let mut report = Report::default();
 
+        // P17: con el juego en marcha liberar memoria da tirones (~10 s) y no sube los FPS.
+        let game_running = request.game.as_ref().is_some_and(|g| !g.targets.is_empty());
         for op in &request.memory {
-            self.free_memory(*op, request.game.as_ref(), &mut report);
+            if game_running {
+                let why = self.skip(
+                    "el juego ya está en marcha: solo se hace antes de abrirlo",
+                    "the game is already running: only done before it starts",
+                );
+                self.note(&mut report, op.id().to_owned(), why);
+            } else {
+                self.free_memory(*op, &mut report);
+            }
         }
         if let Some(base) = &request.custom_power_plan {
             self.set_custom_power_plan(
                 &mut journal,
                 batch,
                 base,
-                request.cstates_off,
+                CustomPlanOptions {
+                    cpu_idle_off: request.cstates_off,
+                    cpu_boost_off: request.cpu_boost_off,
+                },
                 &mut report,
             )?;
         } else if let Some(plan) = &request.power_plan {
@@ -437,6 +455,16 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
                                 LOWERED_PRIORITY,
                                 &mut report,
                             )?,
+                            Action::Suspend if p.packaged => {
+                                // El plan ya no lo propone; una fila que pasó de kill a
+                                // congelar en la app (o un plan viejo) podría traerlo.
+                                let c = Change::Suspend { target: t.clone() };
+                                let why = self.skip(
+                                    "app empaquetada (UWP/MSIX): Windows gestiona su suspensión",
+                                    "packaged app (UWP/MSIX): Windows manages its suspension",
+                                );
+                                self.note(&mut report, describe(&c, self.lang), why);
+                            }
                             Action::Suspend => {
                                 let c = Change::Suspend { target: t.clone() };
                                 self.run(&mut journal, batch, c, &mut report)?
@@ -604,8 +632,8 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
     }
 
     /// Una operación de memoria. No hay nada que revertir, así que no pasa por el journal, y un
-    /// fallo queda en el informe sin parar el resto.
-    fn free_memory(&self, op: MemoryOp, game: Option<&GameBoost>, report: &mut Report) {
+    /// fallo queda en el informe sin parar el resto. Solo se llama sin el juego en marcha (P17).
+    fn free_memory(&self, op: MemoryOp, report: &mut Report) {
         let outcome = match op {
             MemoryOp::StandbyPurge => match self.platform.purge_standby_list() {
                 Ok(()) => Outcome::Done,
@@ -614,12 +642,9 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
             MemoryOp::Trim => match self.platform.processes() {
                 Err(e) => Outcome::Failed(e),
                 Ok(processes) => {
-                    // De fondo: ni el juego, ni FrameRush y sus hijos, ni la lista de protegidos.
+                    // De fondo: ni FrameRush y sus hijos, ni la lista de protegidos.
                     let background = processes.iter().filter(|p| {
-                        !is_protected(&p.name)
-                            && !p.framerush
-                            && p.target.pid != std::process::id()
-                            && game.is_none_or(|g| !g.targets.contains(&p.target))
+                        !is_protected(&p.name) && !p.framerush && p.target.pid != std::process::id()
                     });
                     let (mut done, mut failed) = (0usize, 0usize);
                     for p in background {
@@ -848,14 +873,19 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
         journal: &mut Journal,
         batch: u64,
         base: &PowerPlan,
-        cpu_idle_off: bool,
+        options: CustomPlanOptions,
         report: &mut Report,
     ) -> Result<(), EngineError> {
+        let CustomPlanOptions {
+            cpu_idle_off,
+            cpu_boost_off,
+        } = options;
         let change = Change::CustomPowerPlan {
             previous: base.clone(),
             base: base.clone(),
             created: None,
             cpu_idle_off,
+            cpu_boost_off,
         };
         let what = describe(&change, self.lang);
         if already_applied(journal, &change) {
@@ -892,37 +922,39 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
                 base: base.clone(),
                 created: None,
                 cpu_idle_off,
+                cpu_boost_off,
             },
             status: EntryStatus::Pending,
         });
         self.store.save(journal)?;
 
-        let result = match self.platform.create_custom_power_plan(
-            &base.id,
-            CUSTOM_POWER_PLAN_NAME,
-            cpu_idle_off,
-        ) {
-            Err(e) => Err(e),
-            Ok(plan) => {
-                if let Change::CustomPowerPlan { created, .. } = &mut journal.entries[index].change
-                {
-                    *created = Some(plan.clone());
+        let result =
+            match self
+                .platform
+                .create_custom_power_plan(&base.id, CUSTOM_POWER_PLAN_NAME, options)
+            {
+                Err(e) => Err(e),
+                Ok(plan) => {
+                    if let Change::CustomPowerPlan { created, .. } =
+                        &mut journal.entries[index].change
+                    {
+                        *created = Some(plan.clone());
+                    }
+                    self.store.save(journal)?;
+                    self.platform
+                        .set_active_power_plan(&plan.id)
+                        .inspect_err(|_| {
+                            // Sin activar no sirve: se borra. Si no se puede, la entrada queda
+                            // `Pending` y `revert` lo borrará.
+                            if self.platform.delete_power_plan(&plan.id).is_ok()
+                                && let Change::CustomPowerPlan { created, .. } =
+                                    &mut journal.entries[index].change
+                            {
+                                *created = None;
+                            }
+                        })
                 }
-                self.store.save(journal)?;
-                self.platform
-                    .set_active_power_plan(&plan.id)
-                    .inspect_err(|_| {
-                        // Sin activar no sirve: se borra. Si no se puede, la entrada queda
-                        // `Pending` y `revert` lo borrará.
-                        if self.platform.delete_power_plan(&plan.id).is_ok()
-                            && let Change::CustomPowerPlan { created, .. } =
-                                &mut journal.entries[index].change
-                        {
-                            *created = None;
-                        }
-                    })
-            }
-        };
+            };
         let deleted = matches!(
             &journal.entries[index].change,
             Change::CustomPowerPlan { created: None, .. }
@@ -1427,6 +1459,7 @@ mod tests {
             power_plan: None,
             custom_power_plan: None,
             cstates_off: false,
+            cpu_boost_off: false,
             refresh_rates: vec![],
             game_files: vec![],
             defender_exclusions: vec![],
@@ -1442,6 +1475,7 @@ mod tests {
             power_plan: None,
             custom_power_plan: None,
             cstates_off: false,
+            cpu_boost_off: false,
             refresh_rates: vec![],
             game_files: vec![],
             defender_exclusions: vec![],
@@ -1549,33 +1583,51 @@ mod tests {
         assert_eq!(reverted, [(1, Some(2)), (2, Some(2))]);
     }
 
-    /// Memoria: se recortan los procesos de fondo (ni el juego ni los protegidos), se purga
-    /// la standby y el journal no cambia.
+    /// Memoria: se recortan los procesos de fondo (no los protegidos), se purga la standby y el
+    /// journal no cambia.
     #[test]
     fn memory_ops_trim_the_background_and_leave_no_journal() {
         let m = MockPlatform::new(4);
         let a = m.spawn(1, "a.exe", "/a", 1);
         let csrss = m.spawn(2, "csrss.exe", "/csrss", 1);
+        let store = MemoryStore::default();
+        let engine = Engine::new(&m, &store);
+        let mut req = request(&[]);
+        req.memory = MemoryOp::ALL.to_vec();
+        let report = engine.apply(&req).unwrap();
+        assert_eq!(report.failed(), 0, "{report:?}");
+        assert_eq!(m.trims(&a).unwrap(), 1);
+        assert_eq!(m.trims(&csrss).unwrap(), 0, "protegido");
+        assert_eq!(m.standby_purges(), 1);
+        assert!(store.load().unwrap().entries.is_empty());
+    }
+
+    /// P17: con el juego en marcha no se libera memoria (da tirones); se salta con el motivo y
+    /// el resto se aplica.
+    #[test]
+    fn memory_ops_are_skipped_while_the_game_runs() {
+        let m = MockPlatform::new(4);
+        let a = m.spawn(1, "a.exe", "/a", 1);
         let game = m.spawn(9, "game.exe", "/game", 1);
         let store = MemoryStore::default();
         let engine = Engine::new(&m, &store);
         let mut req = request(&[]);
         req.memory = MemoryOp::ALL.to_vec();
-        req.game = boost(&game, Priority::Normal, false).game;
+        req.game = boost(&game, Priority::High, false).game;
         let report = engine.apply(&req).unwrap();
-        assert_eq!(report.failed(), 0, "{report:?}");
-        assert_eq!(m.trims(&a).unwrap(), 1);
-        assert_eq!(m.trims(&csrss).unwrap(), 0, "protegido");
-        assert_eq!(m.trims(&game).unwrap(), 0, "el juego");
-        assert_eq!(m.standby_purges(), 1);
-        assert!(
-            store
-                .load()
-                .unwrap()
-                .entries
-                .iter()
-                .all(|e| matches!(e.change, Change::Priority { .. })),
-            "solo la prioridad del juego"
+        assert_eq!(m.trims(&a).unwrap(), 0);
+        assert_eq!(m.standby_purges(), 0);
+        let skipped: Vec<_> = report
+            .lines
+            .iter()
+            .filter(|l| matches!(l.outcome, Outcome::Skipped(_)))
+            .map(|l| l.what.as_str())
+            .collect();
+        assert_eq!(skipped, ["memory-trim", "standby-purge"], "{report:?}");
+        assert_eq!(
+            m.priority(&game).unwrap(),
+            Priority::High,
+            "el resto se aplica"
         );
     }
 
@@ -1930,6 +1982,73 @@ mod tests {
         assert!(store.load().unwrap().entries.is_empty());
     }
 
+    /// `cpu-boost-off` va dentro del plan propio: queda en el journal antes de crearlo y se va
+    /// con él al restaurar. Sin el plan propio no hace nada.
+    #[test]
+    fn cpu_boost_off_rides_on_the_custom_power_plan() {
+        let m = MockPlatform::new(4);
+        let plan = |id: &str| PowerPlan {
+            id: id.into(),
+            name: format!("plan {id}"),
+        };
+        m.set_power_plans(vec![plan("a"), plan("b")], "a");
+        let store = MemoryStore::default();
+        let engine = Engine::new(&m, &store);
+
+        // Sin plan propio: no se crea nada ni se anota nada.
+        let report = engine
+            .apply(&ApplyRequest {
+                cpu_boost_off: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(report.lines.is_empty(), "{report:?}");
+        assert_eq!(plans(&m), ["a", "b"]);
+
+        let report = engine
+            .apply(&ApplyRequest {
+                custom_power_plan: Some(plan("b")),
+                cpu_boost_off: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(report.lines[0].what.contains("turbo"), "{report:?}");
+        let active = m.active_power_plan().unwrap();
+        assert_eq!(active.name, CUSTOM_POWER_PLAN_NAME);
+        assert!(m.cpu_boost_off(&active.id));
+        assert!(!m.cpu_idle_off(&active.id), "cstates-off es otro ajuste");
+        let journal = store.load().unwrap();
+        assert!(matches!(
+            &journal.entries[0].change,
+            Change::CustomPowerPlan {
+                cpu_boost_off: true,
+                cpu_idle_off: false,
+                created: Some(c),
+                ..
+            } if *c == active
+        ));
+
+        engine.revert_session().unwrap();
+        assert_eq!(m.active_power_plan().unwrap().id, "a");
+        assert_eq!(plans(&m), ["a", "b"]);
+        assert!(store.load().unwrap().entries.is_empty());
+    }
+
+    /// Un journal escrito antes de `cpu-boost-off` se sigue leyendo.
+    #[test]
+    fn custom_power_plan_entry_without_cpu_boost_off_still_loads() {
+        let json = r#"{"kind":"custom_power_plan","previous":{"id":"a","name":"plan a"},"base":{"id":"a","name":"plan a"},"created":null,"cpu_idle_off":true}"#;
+        let change: Change = serde_json::from_str(json).unwrap();
+        assert!(matches!(
+            change,
+            Change::CustomPowerPlan {
+                cpu_idle_off: true,
+                cpu_boost_off: false,
+                ..
+            }
+        ));
+    }
+
     #[test]
     fn custom_power_plan_left_by_a_crash_is_deleted_on_revert() {
         let m = MockPlatform::new(4);
@@ -1939,7 +2058,7 @@ mod tests {
         };
         m.set_power_plans(vec![base.clone()], "a");
         // La app se cerró después de crear el plan y antes de anotar su id.
-        m.create_custom_power_plan("a", CUSTOM_POWER_PLAN_NAME, false)
+        m.create_custom_power_plan("a", CUSTOM_POWER_PLAN_NAME, CustomPlanOptions::default())
             .unwrap();
         let store = MemoryStore::default();
         let mut journal = Journal::default();
@@ -1951,6 +2070,7 @@ mod tests {
                 base,
                 created: None,
                 cpu_idle_off: false,
+                cpu_boost_off: false,
             },
             status: EntryStatus::Pending,
         });
@@ -2236,6 +2356,34 @@ mod tests {
             .apply(&boost(&game, Priority::Realtime, true))
             .unwrap();
         assert_eq!(m.priority(&game).unwrap(), Priority::Realtime);
+    }
+
+    /// Congelar una app empaquetada (UWP/MSIX) se omite con su motivo, aunque llegue en la
+    /// petición; las demás de la fila sí se congelan.
+    #[test]
+    fn packaged_apps_are_skipped_when_asked_to_freeze() {
+        let m = MockPlatform::new(4);
+        let store = m.spawn(1, "WhatsApp.exe", "/WhatsApp", 1);
+        let plain = m.spawn(2, "slack.exe", "/slack", 1);
+        m.set_packaged(&store, true);
+        let items = [item(Action::Suspend, procs(&m, &[&store, &plain]))];
+        let store_db = MemoryStore::default();
+        let report = Engine::new(&m, &store_db)
+            .with_lang(Lang::En)
+            .apply(&request(&items))
+            .unwrap();
+        assert!(!m.is_suspended(&store).unwrap());
+        assert!(m.is_suspended(&plain).unwrap());
+        assert_eq!(report.lines.len(), 2, "{report:?}");
+        assert_eq!(
+            report.lines[0].outcome,
+            Outcome::Skipped("packaged app (UWP/MSIX): Windows manages its suspension".into())
+        );
+        assert_eq!(report.lines[1].outcome, Outcome::Done);
+        // No deja nada que revertir para la app empaquetada.
+        let undo = Engine::new(&m, &store_db).revert_all().unwrap();
+        assert_eq!(undo.lines.len(), 1, "{undo:?}");
+        assert!(!m.is_suspended(&plain).unwrap(), "{undo:?}");
     }
 
     #[test]

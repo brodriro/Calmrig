@@ -4,6 +4,7 @@
 
 mod data;
 mod error;
+mod frame;
 mod hardware;
 mod lang;
 #[cfg(target_os = "linux")]
@@ -23,6 +24,7 @@ mod xdg;
 
 pub use data::data_dir;
 pub use error::{PlatformError, Result};
+pub use frame::FrameSample;
 pub use hardware::HardwareChange;
 pub use lang::Lang;
 #[cfg(target_os = "linux")]
@@ -36,14 +38,14 @@ pub use os::Os;
 pub use process::{Priority, ProcessControl, ProcessInfo, StartTime, Target};
 pub use scan::scan_processes;
 pub use system::{
-    Battery, Capabilities, CapabilitySet, Core, CoreKind, Cpu, DefenderExclusion, Display,
-    DisplayControl, GameFiles, GameTuning, Gpu, GpuVendor, Inventory, MemoryControl, Mode, PciId,
-    Platform, PowerControl, PowerPlan, SavedData, SavedValue, SecurityTweaks, ServiceControl,
-    ServiceState, SystemTweaks, Tweak,
+    Battery, Capabilities, CapabilitySet, Core, CoreKind, Cpu, CustomPlanOptions,
+    DefenderExclusion, Display, DisplayControl, GameFiles, GameTuning, Gpu, GpuVendor, Inventory,
+    MemoryControl, Mode, PciId, Platform, PowerControl, PowerPlan, SavedData, SavedValue,
+    SecurityTweaks, ServiceControl, ServiceState, SystemTweaks, Tweak,
 };
 #[cfg(windows)]
 pub use windows::{
-    AcerSensor, HardwareWatch, Helper, Nvapi, WindowsPlatform, add_to_system_path, downloads_dir,
-    remove_from_system_path, serve_helper, steam_launch, steam_root, steam_running_app,
-    watch_hardware,
+    AcerSensor, CpuFrequency, CpuFrequencySample, GlobalHotkey, HardwareWatch, Helper, Nvapi,
+    WindowsPlatform, add_to_system_path, beep, downloads_dir, remove_from_system_path,
+    serve_helper, steam_launch, steam_root, steam_running_app, watch_hardware,
 };

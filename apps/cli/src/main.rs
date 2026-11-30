@@ -5,10 +5,13 @@
 //! sesión. Todo cambio pasa por el journal `session.json` de la carpeta de datos del SO; la variable
 //! `FRAMERUSH_DATA_DIR` cambia esa carpeta (tests). `power` lista los planes de energía y `power
 //! set` activa uno como un apply más (journal, `undo`). Desde Agresivo, `apply` duplica el plan
-//! del nivel como «FrameRush Max» (`custom-power-plan`; `--exclude` lo quita) y sube cada
+//! del nivel como «FrameRush Max» (`custom-power-plan`; `--exclude` lo quita, y
+//! `--include cpu-boost-off` le desactiva el turbo de la CPU para bajar la temperatura) y sube cada
 //! monitor a su máxima frecuencia (`refresh-rate-max`). `sensors` llega
 //! en M2.
 //! `turbo` (solo Windows) lanza el juego de Steam, congela el fondo y lo deshace al salir.
+//! `bench` (solo Windows) alterna capturas sin cambios (A) y con el plan de `apply` (B) en el
+//! juego abierto y da un veredicto según el ruido entre capturas.
 //!
 //! Lo que pide admin lo hace `framerush-helper` (junto al ejecutable), que se abre con UAC solo
 //! cuando hace falta: `apply --admin` con ajustes que lo piden, o `undo`/`revert` de cambios
@@ -24,6 +27,8 @@
 //! Las opciones del adaptador del juego (`--tune`, `--lock`, `--fps-cap`, `--bench`) son opt-in
 //! y van al juego de `--appid` (aunque esté cerrado) o al de Steam en marcha.
 
+#[cfg(windows)]
+mod bench;
 #[cfg(any(windows, target_os = "linux"))]
 mod turbo;
 
@@ -120,6 +125,25 @@ enum Command {
     /// Steam: juegos instalados y el que está en marcha (`RunningAppID` o la ventana en primer
     /// plano bajo la carpeta del juego). No toca el sistema.
     Steam,
+    /// Mide los FPS de un juego con PresentMon (It3.1): FPS medio, 1 % low y frametime. Sin
+    /// admin ni el grupo «Performance Log Users», abre el helper elevado (UAC). No toca el
+    /// sistema.
+    #[cfg(windows)]
+    Fps {
+        /// PID o nombre del exe del juego.
+        #[arg(long)]
+        game: String,
+        /// Duración en segundos (`perf-capture-window`).
+        #[arg(long, default_value_t = 60)]
+        seconds: u32,
+    },
+    /// Prueba A/B en el juego abierto: alterna capturas sin cambios (A, tras restaurar) y con
+    /// el plan de `apply` (B, las mismas opciones) durante `--rounds` rondas y da, para el FPS
+    /// medio y el 1 % low, media ± desviación de cada lado, Δ y si es mejora, empeora o queda
+    /// dentro del ruido. Necesita `--game` y no arranca con una sesión abierta. Sin `--yes`
+    /// solo muestra lo que haría.
+    #[cfg(windows)]
+    Bench(bench::BenchArgs),
     /// Para el instalador: añade (o quita con `--remove`) la carpeta de este ejecutable al
     /// `PATH` del sistema. Pide admin.
     #[cfg(windows)]
@@ -317,6 +341,10 @@ fn run_command(command: Command) -> Result<()> {
             Some(PowerCommand::Set { id, yes }) => power_set(&id, yes),
         },
         Command::Steam => steam(),
+        #[cfg(windows)]
+        Command::Fps { game, seconds } => fps(&game, seconds),
+        #[cfg(windows)]
+        Command::Bench(args) => bench::bench(&args),
         #[cfg(any(windows, target_os = "linux"))]
         Command::Turbo(args) => turbo(&args),
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -348,6 +376,109 @@ fn system_path(remove: bool) -> Result<()> {
     println!("{} {what} PATH del sistema", dir.display());
     tracing::info!(dir = %dir.display(), remove, changed, "PATH del sistema");
     Ok(())
+}
+
+/// `framerush fps`: mide el juego con PresentMon; si la sesión ETW da acceso denegado, repite la
+/// medición en el helper elevado.
+#[cfg(windows)]
+fn fps(query: &str, seconds: u32) -> Result<()> {
+    use framerush_platform::{PlatformError, WindowsPlatform};
+
+    let processes = scan_processes().context("no se pudo listar los procesos")?;
+    let game = find_game(&processes, query)?;
+    let platform = WindowsPlatform::new();
+    if !platform.frame_capture_available() {
+        bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
+    }
+    println!(
+        "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
+        game.name, game.target.pid
+    );
+    let frames = match platform.capture_frames(&game.target, seconds) {
+        Err(PlatformError::AccessDenied(_)) => {
+            println!("PresentMon pide admin: se abre el helper elevado (UAC) y se mide otra vez.");
+            let helper = framerush_platform::Helper::launch(&helper_exe()?)
+                .context("no se pudo abrir el helper")?;
+            WindowsPlatform::with_helper(helper).capture_frames(&game.target, seconds)
+        }
+        other => other,
+    }
+    .context("la medición falló")?;
+    let Some(stats) = framerush_core::sample_stats(&frames) else {
+        bail!(
+            "PresentMon no registró ningún fotograma de {} en {seconds} s",
+            game.name
+        );
+    };
+    // FPS de cada segundo: muestra si una caída es al principio o dura toda la captura.
+    let per_second: Vec<u32> = framerush_core::sample_windows(&frames, 1000.0)
+        .iter()
+        .map(|s| s.avg_fps.round() as u32)
+        .collect();
+    tracing::info!(game = %game.name, seconds, ?stats, ?per_second, "medición de FPS");
+    let busy = |ms: Option<f64>| ms.map_or("No disponible".to_owned(), |ms| format!("{ms:.2} ms"));
+    println!("Fotogramas:      {}", stats.frames);
+    println!("FPS medio:       {:.1}", stats.avg_fps);
+    println!("1 % low:         {:.1} FPS", stats.low1_fps);
+    println!("0,1 % low:       {:.1} FPS", stats.low01_fps);
+    println!("Frametime medio: {:.2} ms", stats.avg_frametime_ms);
+    println!(
+        "Tirones:         {} (frametime > {}× la mediana)",
+        stats.stutters,
+        framerush_core::STUTTER_FACTOR
+    );
+    println!("CPU ocupada:     {}", busy(stats.avg_cpu_busy_ms));
+    println!("GPU ocupada:     {}", busy(stats.avg_gpu_busy_ms));
+    println!(
+        "Limita:          {}",
+        match stats.bound {
+            framerush_core::Bound::Cpu => "la CPU",
+            framerush_core::Bound::Gpu => "la GPU",
+            framerush_core::Bound::Unknown =>
+                "no se sabe (faltan datos de CPU o GPU, o están igualadas)",
+        }
+    );
+    let per_second: Vec<String> = per_second.iter().map(u32::to_string).collect();
+    println!("FPS por segundo: {}", per_second.join(" "));
+    let refresh_hz =
+        Os::current().and_then(|os| framerush_core::game_refresh_hz(&native_device(os)));
+    print_fps_cap(framerush_core::suggest_fps_cap(Some(&stats), refresh_hz));
+    Ok(())
+}
+
+/// Sugerencia de `fps-cap` tras `framerush fps`: es una hipótesis y no se aplica sola.
+#[cfg(windows)]
+fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core::NoFpsCap>) {
+    use framerush_core::{CapBasis, NoFpsCap};
+
+    let s = match advice {
+        Ok(s) => s,
+        Err(reason) => {
+            let why = match reason {
+                NoFpsCap::NoMeasurement => "no hay una medición utilizable",
+                NoFpsCap::GpuBound => "limita la GPU y la idea es para juegos limitados por la CPU",
+                NoFpsCap::UnknownBound => "no se sabe si limita la CPU",
+                NoFpsCap::NotLimiting => "un tope no quedaría por debajo del FPS medio",
+            };
+            println!("Tope de FPS:     sin sugerencia ({why})");
+            return;
+        }
+    };
+    let basis = match (s.basis, s.refresh_hz) {
+        (CapBasis::RefreshRate, Some(hz)) => {
+            format!("los Hz del monitor ({hz} Hz), que el 1 % low alcanza")
+        }
+        (_, Some(hz)) => format!("el 1 % low, por debajo de los {hz} Hz del monitor"),
+        (_, None) => "el 1 % low; estimado: no se detectaron los Hz del monitor".to_owned(),
+    };
+    println!("Tope de FPS:     {} (sugerencia, según {basis})", s.cap);
+    println!(
+        "                 Hipótesis sin medir: con la CPU limitando, un tope algo por debajo de lo \
+         que el equipo sostiene podría bajar su temperatura y estabilizar el 1 % low. No se \
+         aplica sola: pruébalo con framerush bench (p. ej. `framerush bench --game <exe> \
+         --appid <id> --fps-cap {}` si el juego tiene adaptador).",
+        s.cap
+    );
 }
 
 /// `framerush frozen`: lista los congelados por otro programa y, con `resume`, los reanuda.
@@ -891,6 +1022,9 @@ const CUSTOM_POWER_PLAN: &str = "custom-power-plan";
 /// Id de design/SETTINGS.md de los C-states desactivados (dentro del plan propio).
 const CSTATES_OFF: &str = "cstates-off";
 
+/// Id de design/SETTINGS.md del turbo de la CPU desactivado (dentro del plan propio, opt-in).
+const CPU_BOOST_OFF: &str = "cpu-boost-off";
+
 /// Id de design/SETTINGS.md del refresco al máximo.
 const REFRESH_RATE_MAX: &str = "refresh-rate-max";
 
@@ -933,20 +1067,30 @@ struct LevelPower {
     custom_checked: bool,
     /// `cstates-off`: `Some` si se ofrece (Extremo con el plan propio marcado) y si está marcado.
     cstates_off: Option<bool>,
+    /// `cpu-boost-off`: `Some` si se ofrece (el plan propio marcado) y si está marcado. Opt-in
+    /// en todos los niveles: solo lo marca `--include cpu-boost-off`.
+    cpu_boost_off: Option<bool>,
 }
 
 /// `--exclude power-plan` quita los dos (no hay base); `--exclude custom-power-plan` deja solo
 /// el plan del nivel.
-fn level_power(level: Level, device: &DeviceProfile, exclude: &[String]) -> LevelPower {
+fn level_power(
+    level: Level,
+    device: &DeviceProfile,
+    include: &[String],
+    exclude: &[String],
+) -> LevelPower {
     let excluded = |id: &str| exclude.iter().any(|e| e == id);
     if excluded(POWER_PLAN) {
         return LevelPower::default();
     }
     let custom_base = defaults::custom_power_plan_base(level, device).cloned();
     let custom_checked = custom_base.is_some() && !excluded(CUSTOM_POWER_PLAN);
+    let included = include.iter().any(|id| id == CPU_BOOST_OFF);
     LevelPower {
         plan: defaults::power_plan_for(level, device).cloned(),
         cstates_off: (custom_checked && level == Level::Extremo).then(|| !excluded(CSTATES_OFF)),
+        cpu_boost_off: custom_checked.then(|| included && !excluded(CPU_BOOST_OFF)),
         custom_checked,
         custom_base,
     }
@@ -978,6 +1122,12 @@ fn print_power(power: &LevelPower, device: &DeviceProfile) {
             let mark = if checked { "x" } else { " " };
             println!(
                 "[{mark}] {CSTATES_OFF:<32} sesión · dentro de «{CUSTOM_POWER_PLAN_NAME}» (más calor; vigila la temperatura)"
+            );
+        }
+        if let Some(checked) = power.cpu_boost_off {
+            let mark = if checked { "x" } else { " " };
+            println!(
+                "[{mark}] {CPU_BOOST_OFF:<32} sesión · dentro de «{CUSTOM_POWER_PLAN_NAME}» (CA y CC; menos calor y menos rendimiento)"
             );
         }
     }
@@ -1218,7 +1368,7 @@ fn show_plan(level: Level, admin: bool, args: &GameArgs) -> Result<()> {
     print_adapter(adapter.as_ref(), args);
     print_defender(&defender, admin);
     print_refresh(level, &device, &level_refresh(level, &device, &[]));
-    print_power(&level_power(level, &device, &[]), &device);
+    print_power(&level_power(level, &device, &[], &[]), &device);
     let checked: Vec<&PlanItem> = plan.checked().collect();
     print_plan(&plan, &checked, &plan.tweaks, &plan.memory, &device);
     Ok(())
@@ -1319,7 +1469,7 @@ fn select<'a>(plan: &'a Plan, include: &[String], exclude: &[String]) -> Result<
 }
 
 fn apply(args: &ApplyArgs) -> Result<()> {
-    apply_with(args, None, run).map(drop)
+    apply_with(args, None, true, run).map(drop)
 }
 
 /// Turbo (It5.2, P6): en su `apply`, cerrar pasa a congelar y `keep-alive-list` puede venir de
@@ -1347,10 +1497,12 @@ fn freeze_instead_of_kill(mut item: PlanItem) -> PlanItem {
 }
 
 /// `apply` con `exec` como ejecutor del motor. Devuelve `None` si no aplicó nada (sin `--yes`
-/// o sin nada marcado).
+/// o sin nada marcado). `undo_hint` dice al final cómo deshacer lo aplicado; Turbo y bench no lo
+/// piden porque deshacen solos.
 fn apply_with(
     args: &ApplyArgs,
     turbo: Option<&TurboApply<'_>>,
+    undo_hint: bool,
     exec: impl FnOnce(Op<'_>) -> Result<Report>,
 ) -> Result<Option<Applied>> {
     notify_open_session();
@@ -1402,7 +1554,12 @@ fn apply_with(
     if args.include.iter().any(|id| id == REFRESH_RATE_MAX) {
         bail!("`{REFRESH_RATE_MAX}` lo marca el nivel (agresivo o extremo, solo Windows)");
     }
-    let power = level_power(level, &device, &args.exclude);
+    let power = level_power(level, &device, &args.include, &args.exclude);
+    if args.include.iter().any(|id| id == CPU_BOOST_OFF) && power.cpu_boost_off != Some(true) {
+        bail!(
+            "`{CPU_BOOST_OFF}` va dentro de `{CUSTOM_POWER_PLAN}` (agresivo o extremo, solo Windows)"
+        );
+    }
     let refresh = level_refresh(level, &device, &args.exclude);
     let others = |ids: &[String]| -> Vec<String> {
         ids.iter()
@@ -1412,6 +1569,7 @@ fn apply_with(
                     POWER_PLAN,
                     CUSTOM_POWER_PLAN,
                     CSTATES_OFF,
+                    CPU_BOOST_OFF,
                     REFRESH_RATE_MAX,
                 ]
                 .contains(&id.as_str())
@@ -1487,6 +1645,7 @@ fn apply_with(
         memory,
         custom_power_plan: power.custom_base.filter(|_| power.custom_checked),
         cstates_off: power.cstates_off == Some(true),
+        cpu_boost_off: power.cpu_boost_off == Some(true),
         refresh_rates: refresh,
         power_plan: power.plan,
         items: checked,
@@ -1508,7 +1667,7 @@ fn apply_with(
     print_report(&report);
     // Lo que no deja estado (memoria) no abre sesión: entonces no hay nada que deshacer.
     let journal = FileStore::new(data_dir()?.join("session.json")).load()?;
-    if journal.is_open() && turbo.is_none() {
+    if undo_hint && journal.is_open() {
         println!(
             "Deshacer: `framerush undo` (último apply) o `framerush revert` (toda la sesión)."
         );
@@ -1912,12 +2071,26 @@ fn run(op: Op<'_>) -> Result<Report> {
 /// la sesión y así no pide UAC en cada re-escaneo.
 #[cfg(windows)]
 fn platform_for(op: &Op<'_>) -> Result<framerush_platform::WindowsPlatform> {
-    use framerush_platform::{Helper, SystemTweaks, WindowsPlatform};
+    use framerush_platform::{Helper, WindowsPlatform};
+
+    Ok(if needs_helper(op)? {
+        println!("Hay cambios que piden admin: se abre el helper elevado (UAC).");
+        let helper = Helper::launch(&helper_exe()?).context("no se pudo abrir el helper")?;
+        WindowsPlatform::with_helper(helper)
+    } else {
+        WindowsPlatform::new()
+    })
+}
+
+/// `true` si `op` toca algo que pide admin, y por tanto el helper elevado.
+#[cfg(windows)]
+fn needs_helper(op: &Op<'_>) -> Result<bool> {
+    use framerush_platform::{SystemTweaks, WindowsPlatform};
 
     let store = store()?;
     let unelevated = WindowsPlatform::new();
     let admin = |t: Tweak| unelevated.tweak_requires_admin(t);
-    let needs_helper = match &op {
+    Ok(match &op {
         Op::Apply(request) => {
             request.tweaks.iter().any(|t| admin(*t))
                 || !request.memory.is_empty()
@@ -1941,13 +2114,6 @@ fn platform_for(op: &Op<'_>) -> Result<framerush_platform::WindowsPlatform> {
             }) || foreign(pending.iter().filter_map(|c| c.target()))?
         }
         Op::ResumeForeign(targets) => foreign(targets.iter())?,
-    };
-    Ok(if needs_helper {
-        println!("Hay cambios que piden admin: se abre el helper elevado (UAC).");
-        let helper = Helper::launch(&helper_exe()?).context("no se pudo abrir el helper")?;
-        WindowsPlatform::with_helper(helper)
-    } else {
-        unelevated
     })
 }
 
@@ -2320,6 +2486,7 @@ mod tests {
             cpu_percent: None,
             own: Some(true),
             framerush: false,
+            packaged: false,
         }
     }
 

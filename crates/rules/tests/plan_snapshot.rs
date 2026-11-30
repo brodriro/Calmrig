@@ -17,6 +17,7 @@ fn proc(pid: u32, name: &str) -> ProcessInfo {
         cpu_percent: None,
         own: Some(true),
         framerush: false,
+        packaged: false,
     }
 }
 

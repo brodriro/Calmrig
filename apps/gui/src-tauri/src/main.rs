@@ -23,6 +23,7 @@
 //! - evento `device-changed` (It6.1): cambió la pantalla, la alimentación o los dispositivos; la
 //!   UI vuelve a leer el equipo.
 //! - `export_diagnostics` (It4.5): informe JSON en Descargas con los logs locales de `tracing`.
+//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (solo Windows).
 
 // Sin consola en las compilaciones de release de Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -542,6 +543,22 @@ async fn limit_row(
     )
 }
 
+/// «Medir» (`perf-measure`, It3.1): captura los FPS del juego `appid` durante `seconds`.
+#[tauri::command]
+async fn measure_fps(
+    appid: u32,
+    seconds: u32,
+    lang: Lang,
+    sensors: tauri::State<'_, Sensors>,
+) -> Result<actions::Measurement, String> {
+    let helper = helper(&sensors, lang)?;
+    blocking(lang, move || {
+        actions::measure_fps(appid, seconds, helper, lang)
+    })
+    .await
+    .inspect_err(|e| tracing::error!(error = %e, "la medición de FPS falló"))
+}
+
 /// Procesos congelados por otro programa (`foreign-frozen`).
 #[tauri::command]
 async fn frozen_processes(lang: Lang) -> Result<Vec<actions::Frozen>, String> {
@@ -705,7 +722,8 @@ fn main() -> anyhow::Result<()> {
             set_overlay_hotkey,
             tray_labels,
             arm_turbo,
-            set_auto_apply
+            set_auto_apply,
+            measure_fps
         ])
         .setup(|app| {
             // Aquí y no antes: una segunda instancia ya ha salido (single-instance) y no pisa el

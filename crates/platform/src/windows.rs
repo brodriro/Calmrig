@@ -22,10 +22,14 @@ mod effects;
 mod frozen;
 mod hardware;
 mod helper;
+mod hotkey;
 mod integrity;
 mod inventory;
 mod nvapi;
+mod package;
+mod pdh;
 mod power;
+mod presentmon;
 mod registry;
 mod service;
 mod system_path;
@@ -35,18 +39,22 @@ pub use acer::AcerSensor;
 pub(crate) use acer::Query as AcerQuery;
 pub use hardware::{HardwareWatch, watch_hardware};
 pub use helper::{Helper, serve_helper};
+pub use hotkey::{GlobalHotkey, beep};
 pub(crate) use integrity::integrity_level;
 pub use nvapi::Nvapi;
+pub(crate) use package::has_package;
+pub use pdh::{CpuFrequency, CpuFrequencySample};
 pub use system_path::{add_to_system_path, remove_from_system_path};
 
 use registry::Hive;
 
 use crate::scan::target_of;
 use crate::{
-    Battery, Capabilities, CapabilitySet, Cpu, DefenderExclusion, Display, DisplayControl,
-    GameFiles, GameTuning, Gpu, Inventory, MemoryControl, PlatformError, PowerControl, PowerPlan,
-    Priority, ProcessControl, ProcessInfo, Result, SavedData, SavedValue, SecurityTweaks,
-    ServiceControl, ServiceState, SystemTweaks, Target, Tweak, scan_processes,
+    Battery, Capabilities, CapabilitySet, Cpu, CustomPlanOptions, DefenderExclusion, Display,
+    DisplayControl, FrameSample, GameFiles, GameTuning, Gpu, Inventory, MemoryControl,
+    PlatformError, PowerControl, PowerPlan, Priority, ProcessControl, ProcessInfo, Result,
+    SavedData, SavedValue, SecurityTweaks, ServiceControl, ServiceState, SystemTweaks, Target,
+    Tweak, scan_processes,
 };
 use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -169,6 +177,42 @@ impl WindowsPlatform {
             (Err(PlatformError::AccessDenied(_)), Some(helper)) => helper.acer(query),
             (result, _) => result,
         }
+    }
+}
+
+/// Medición de FPS con PresentMon (PLAN.md It3.1, módulo `presentmon`). Abre una sesión ETW:
+/// sin admin ni el grupo «Performance Log Users» pasa por el helper si hay uno.
+impl WindowsPlatform {
+    /// `true` si PresentMon está instalado junto a FrameRush.
+    pub fn frame_capture_available(&self) -> bool {
+        presentmon::locate().is_some()
+    }
+
+    /// Fotogramas de `target` durante `seconds`, con la CPU y la GPU de cada uno si PresentMon
+    /// las da (bloquea ese tiempo).
+    pub fn capture_frames(&self, target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
+        match (self.capture_here(target, seconds), &self.helper) {
+            (Err(PlatformError::AccessDenied(_)), Some(helper)) => {
+                helper.capture_frames(target, seconds)
+            }
+            (result, _) => result,
+        }
+    }
+
+    /// Ms entre fotogramas de `target` durante `seconds` (bloquea ese tiempo): solo el frametime
+    /// de [`Self::capture_frames`].
+    pub fn capture_frametimes(&self, target: &Target, seconds: u32) -> Result<Vec<f64>> {
+        let frames = self.capture_frames(target, seconds)?;
+        Ok(frames.iter().map(|f| f.frametime_ms).collect())
+    }
+
+    fn capture_here(&self, target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
+        presentmon::check_seconds(seconds)?;
+        self.revalidate(target)?;
+        let exe = presentmon::locate().ok_or(PlatformError::Unsupported(
+            "medir FPS: PresentMon no está junto a FrameRush",
+        ))?;
+        presentmon::run(&exe, target.pid, seconds)
     }
 }
 
@@ -673,9 +717,9 @@ impl PowerControl for WindowsPlatform {
         &self,
         base_id: &str,
         name: &str,
-        cpu_idle_off: bool,
+        options: CustomPlanOptions,
     ) -> Result<PowerPlan> {
-        power::create_custom_power_plan(base_id, name, cpu_idle_off)
+        power::create_custom_power_plan(base_id, name, options)
     }
 
     fn delete_power_plan(&self, id: &str) -> Result<()> {

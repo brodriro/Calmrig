@@ -46,7 +46,7 @@
   const PROT_WHY = { os_critical: t('prot-os-critical'), compositor: t('prot-compositor'), audio: t('prot-audio'), gpu_driver: t('prot-gpu-driver'), anti_cheat: t('prot-anti-cheat'), self_app: 'FrameRush' };
   /* Ajustes con backend: se ocultan si el snapshot no los trae en `available` (P15). */
   const BACKEND_IDS = ['game-dvr-off', 'windows-game-mode', 'notifications-off', 'visual-effects-performance', 'uwp-background-off',
-    'scheduler-foreground-boost', 'power-throttling-off', 'mmcss-games', 'defender-exclusions', 'hags', 'vbs-hvci-off', 'cstates-off',
+    'scheduler-foreground-boost', 'power-throttling-off', 'mmcss-games', 'defender-exclusions', 'hags', 'vbs-hvci-off', 'cstates-off', 'cpu-boost-off',
     'memory-trim', 'standby-purge', 'custom-power-plan', 'refresh-rate-max', 'game-priority-persistent', 'fullscreen-optimizations-off',
     'gpu-preference', 'cpu-affinity', 'timer-resolution', 'linux-gamemode'];
   const NO_GAME = { name: t('no-game'), exe: '', appid: '', pids: [] };
@@ -216,8 +216,8 @@
     });
     setText('.pwrCur', o.current == null ? t('power-current-unknown') : o.plans[o.current]);
     const custom = D.caps.windows && active('custom-power-plan');
-    /* cstates-off va dentro de «FrameRush Max»: sin ese plan no hay dónde ponerlo. */
-    DS('cstates-off').forEach(x => { x.disabled = !custom; });
+    /* cstates-off y cpu-boost-off van dentro de «FrameRush Max»: sin ese plan no hay dónde ponerlos. */
+    ['cstates-off', 'cpu-boost-off'].forEach(id => DS(id).forEach(x => { x.disabled = !custom; }));
     $$('.cstNote').forEach(e => { e.hidden = custom; });
     const what = custom ? t('power-will-custom', { base: o.plans[S.plan] ?? t('power-current-plan') })
       : S.plan == null || S.plan === o.current ? t('power-no-change') : t('power-will-switch', { plan: o.plans[S.plan] });
@@ -333,12 +333,122 @@
     $$('[data-setting="cpu-affinity-cores"] input').forEach(x => { x.disabled = ac || !(aff && aff.checked); });
   }
 
-  /* ---------- Rendimiento (antes/después) ---------- */
-  /* Sin medición de FPS no hay antes/después: el gráfico queda vacío. */
+  /* ---------- Rendimiento (antes/después, It3.1) ---------- */
+  /* perf-metric: qué campo de las estadísticas se dibuja, cómo se escribe y si más es mejor. */
+  const PERF_METRIC = {
+    fps: { key: 'avgFps', fmt: v => `${Math.round(v)} FPS`, up: true },
+    frametime: { key: 'avgFrametimeMs', fmt: v => `${v.toFixed(1)} ms`, up: false },
+    low1: { key: 'low1Fps', fmt: v => `${Math.round(v)} FPS`, up: true },
+  };
+  const perfMetric = () => PERF_METRIC[$('[data-setting="perf-metric"] .on')?.dataset.m] || PERF_METRIC.frametime;
+
+  /* Las dos curvas con la misma escala vertical; el resumen compara la captura entera. */
   function renderPerf() {
-    $('#perfBefore').setAttribute('points', '');
-    $('#perfAfter').setAttribute('points', '');
-    setText('.perfSum', t('perf-none'));
+    const m = perfMetric(), p = S.perf || {};
+    const W = 396, H = 60, series = [p.before, p.after].map(x => x ? x.series.map(s => s[m.key]) : []);
+    const all = series.flat(), lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+    const line = v => v.length < 2 ? '' : v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 2 - (x - lo) / span * (H - 4)).toFixed(1)}`).join(' ');
+    $('#perfBefore').setAttribute('points', line(series[0]));
+    $('#perfAfter').setAttribute('points', line(series[1]));
+    DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
+    $('.perfNoise').hidden = !(p.before && p.after);
+    renderPerfStats(p);
+    const diag = S.perfBusy ? '' : perfDiagnosis(p);
+    $('.perfDiag').hidden = !diag;
+    setText('.perfDiag', diag);
+    if (S.perfBusy) return;
+    setText('.perfSum', perfSummary(m, p) || t(D.caps.fps ? 'perf-none' : 'perf-unavailable'));
+  }
+
+  /* Tabla de la captura entera: FPS, lows, tirones, CPU y GPU ocupadas y qué limita. Un dato que
+     PresentMon no dio (CPU o GPU ocupada) sale como «No disponible», nunca como 0. */
+  const fmtMs = v => (v == null ? `<span class="na">${t('unavailable')}</span>` : `${v.toFixed(1)} ms`);
+  const PERF_STATS = [
+    ['perf-st-avg', s => `${Math.round(s.avgFps)} FPS`],
+    ['perf-st-low1', s => `${Math.round(s.low1Fps)} FPS`],
+    ['perf-st-low01', s => `${Math.round(s.low01Fps)} FPS`],
+    ['perf-st-stutters', s => s.stutters.toLocaleString(I18N.lang)],
+    ['perf-st-cpu', s => fmtMs(s.avgCpuBusyMs)],
+    ['perf-st-gpu', s => fmtMs(s.avgGpuBusyMs)],
+    ['perf-st-bound', s => esc(t('perf-bound-' + s.bound))],
+  ];
+  function renderPerfStats(p) {
+    const box = $('.pst'); if (!box) return;
+    box.hidden = !p.before;
+    if (!p.before) { box.innerHTML = ''; return; }
+    const caps = [p.before, p.after].filter(Boolean);
+    const factor = p.before.stutterFactor.toLocaleString(I18N.lang);
+    const head = `<span></span><small>${t('perf-st-before')}</small><small>${p.after ? t('perf-st-after') : ''}</small>`;
+    box.innerHTML = head + PERF_STATS.map(([key, fmt]) => {
+      const label = key === 'perf-st-stutters' ? t(key, { factor }) : t(key);
+      const title = key === 'perf-st-stutters' ? ` title="${esc(t('perf-st-stutters-title', { factor }))}"` : '';
+      return `<span${title}>${esc(label)}</span>` + caps.map(c => `<b>${fmt(c.stats)}</b>`).join('') + (caps.length < 2 ? '<b></b>' : '');
+    }).join('');
+  }
+
+  /*
+   * Diagnóstico de la última captura: qué limita (`bound`), el calor de la CPU durante la captura
+   * y qué puede arreglar FrameRush. «Muy caliente» solo con un umbral del equipo: la temperatura
+   * de alerta cuando sale de TjMax o la fijó el usuario; si no, solo se da la temperatura.
+   */
+  function perfDiagnosis(p) {
+    const m = p.after || p.before; if (!m) return '';
+    const st = m.stats, ms = v => v.toFixed(1), parts = [];
+    if (st.bound === 'cpu' || st.bound === 'gpu') parts.push(t('perf-diag-' + st.bound, { cpu: ms(st.avgCpuBusyMs), gpu: ms(st.avgGpuBusyMs) }));
+    else parts.push(t(st.avgCpuBusyMs == null || st.avgGpuBusyMs == null ? 'perf-diag-unknown-missing' : 'perf-diag-unknown-tie'));
+    const heat = m.heat || {}, temp = heat.cpuMax ?? null, tj = D.device.cpu?.tjmax ?? null;
+    const al = first('thermal-alert-threshold'), alert = al && al.value !== '' ? +al.value : null;
+    const known = alert != null && (tj != null || !!al.dataset.touched);
+    if (temp == null) parts.push(t('perf-diag-temp-na'));
+    else if (known) parts.push(t(temp >= alert ? 'perf-diag-hot' : 'perf-diag-temp-ok', { temp, alert }));
+    else parts.push(t('perf-diag-temp', { temp }));
+    if (temp != null && tj != null) parts.push(t('perf-diag-tjmax', { tjmax: Math.round(tj) }));
+    if (heat.freqMin != null) parts.push(t('perf-diag-freq', { pct: heat.freqMin }));
+    parts.push(t('perf-diag-scope'));
+    return parts.join(' ');
+  }
+
+  function perfSummary(m, p) {
+    if (!p.before) return '';
+    const b = p.before.stats[m.key];
+    if (!p.after) return t('perf-before', { value: m.fmt(b) });
+    const a = p.after.stats[m.key], d = b ? (a - b) / b * 100 : 0;
+    return t('perf-compare', { before: m.fmt(b), after: m.fmt(a), delta: `${d >= 0 ? '+' : ''}${d.toFixed(0)} %` });
+  }
+
+  /*
+   * perf-measure: captura sin cambios, aplica lo marcado (como «Aplicar», con sus confirmaciones)
+   * y captura otra vez. Si no se aplica nada, se queda solo con el «antes».
+   */
+  async function measure(btn) {
+    const g = D.games[S.game];
+    if (!g || !g.running) { toast(t('perf-need-game')); return; }
+    /* Con cambios ya aplicados (p. ej. el perfil al abrir el juego) el «antes» no sería sin
+       optimizar: se avisa y se ofrece restaurar primero. */
+    const warn = $('.perfSess');
+    if (S.hist.length || D.pendingSession) { warn.hidden = false; return; }
+    warn.hidden = true;
+    const s = +(first('perf-capture-window')?.value || 60);
+    /* Durante cada captura se guarda la temperatura máxima de la CPU y el % del nominal más bajo
+       de su frecuencia (evento `sensors`), para el diagnóstico. */
+    const step = async key => {
+      setText('.perfSum', t(key, { s }));
+      S.cap = { cpuMax: null, freqMin: null };
+      try { const r = await api.measureFps(g.appid, s); r.heat = S.cap; return r; } finally { S.cap = null; }
+    };
+    btn.disabled = true; S.perfBusy = true; S.perf = {};
+    try {
+      S.perf.before = await step('perf-before-running');
+      renderPerf();
+      if (!await apply()) { S.perfBusy = false; toast(t('perf-not-applied')); return; }
+      S.perf.after = await step('perf-after-running');
+      S.perfBusy = false;
+      toast(t('perf-done', { summary: perfSummary(perfMetric(), S.perf) }));
+    } catch (err) {
+      toast(t('perf-error', { error: String(err && err.message ? err.message : err) }));
+    } finally {
+      S.perfBusy = false; btn.disabled = false; renderPerf();
+    }
   }
 
   /* ---------- Sesión ---------- */
@@ -514,6 +624,8 @@
     if (!r.sessionOpen) { S.hist = []; D.pendingSession = null; DS('restore-after-crash').forEach(x => { x.hidden = true; }); }
     S.released = [];
     sess(); syncLimited();
+    /* perf-measure: el «antes» solo vale si no queda nada aplicado. */
+    return !r.sessionOpen;
   }
 
   /* El backend vuelve a planificar con el equipo de ahora y aplica solo lo marcado. */
@@ -542,6 +654,8 @@
     if (S.turbo) armTurbo(null, false); /* ya vigila el juego: no hace falta el reintento */
     if (r && r.done) S.hist.push(r.done);
     sess(); syncLimited();
+    /* perf-measure: el «después» solo tiene sentido si algo se aplicó. */
+    return !!(r && r.done);
   }
 
   /*
@@ -783,7 +897,7 @@
   /* ---------- Segmentados ---------- */
   function onSeg(id, b) {
     if (id === 'power-plan') { S.plan = +b.dataset.i; renderPower(); }
-    if (id === 'perf-metric') setText('.chartLbl', b.textContent);
+    if (id === 'perf-metric') { setText('.chartLbl', b.textContent); renderPerf(); }
     if (id === 'game-priority') {
       const box = $('#rtBox');
       if (b.dataset.v === 'realtime' && !S.rt) {
@@ -799,18 +913,21 @@
   }
 
   /* ---------- Sensores y FPS (eventos) ---------- */
-  const fmtSensor = s => (s.value == null ? t('unavailable') : s.unit === 'c' ? Math.round(s.value) + ' °C' : s.unit === 'pct' ? Math.round(s.value) + ' %' : Math.round(s.value).toLocaleString(I18N.lang) + ' rpm');
+  const fmtSensor = s => (s.value == null ? t('unavailable') : s.unit === 'c' ? Math.round(s.value) + ' °C' : s.unit === 'pct' ? Math.round(s.value) + ' %'
+    : Math.round(s.value).toLocaleString(I18N.lang) + (s.unit === 'mhz' ? ' MHz' : ' rpm'));
 
   /* Etiqueta en el idioma de la interfaz: el backend solo da el nombre del hardware. */
   const sensorLabel = s => !s.fan ? s.label : s.fanNumber != null ? t('fan-label-n', { device: s.label, n: s.fanNumber }) : t('fan-label', { device: s.label });
 
-  /* Filas de ventiladores: se rehacen solo si cambia la lista de sensores. */
-  function renderFans(fans) {
-    const ids = fans.map(f => f.id).join('|');
+  /* Filas de temperatura, frecuencia de la CPU (si hay fuente) y ventiladores: se rehacen solo si
+     cambia la lista de sensores. */
+  function renderFans(fans, freq) {
+    const ids = [freq ? freq.id : '', ...fans.map(f => f.id)].join('|');
     if (ids === S.fanIds) return;
     S.fanIds = ids;
     DS('sensor-fans').forEach(e => {
       e.innerHTML = '<div class="fan"><span>CPU</span><div class="b"><i data-meter="cpu"></i></div><span class="v" data-temp="cpu"></span></div>' +
+        (freq ? '<div class="fan"><span data-freq-label></span><div class="b"></div><span class="v" data-freq></span></div>' : '') +
         '<div class="fan"><span>GPU</span><div class="b"><i data-meter="gpu"></i></div><span class="v" data-temp="gpu"></span></div>' +
         fans.map((f, i) => `<div class="fan"><span title="${esc(sensorLabel(f))}">${esc(sensorLabel(f))}</span><div class="b" data-fanbar="${i}"></div><span class="v" data-fan="${i}"></span></div>`).join('');
     });
@@ -856,7 +973,16 @@
     const pick = k => list.find(s => s.kind === k && s.value != null) || list.find(s => s.kind === k);
     const fans = list.filter(s => s.kind === 'fan');
     const temps = {};
-    renderFans(fans);
+    /* cpu-freq: MHz y, si la fuente lo da, % del nominal; sin lectura, «No disponible». */
+    const freq = pick('cpu-freq');
+    renderFans(fans, freq);
+    if (freq) {
+      $$('[data-freq]').forEach(e => { e.className = 'v' + (freq.value == null ? ' na' : ''); e.textContent = fmtSensor(freq); });
+      $$('[data-freq-label]').forEach(e => {
+        e.textContent = freq.value != null && freq.percentOfNominal != null ? t('cpu-freq-label-pct', { device: freq.label, pct: freq.percentOfNominal }) : t('cpu-freq-label', { device: freq.label });
+        e.title = t('cpu-freq-title');
+      });
+    }
     ['cpu', 'gpu'].forEach(k => {
       const s = pick(k), temp = s && s.value != null ? Math.round(s.value) : null;
       const c = temp == null ? null : temp >= a ? 'bad' : temp >= w ? 'warn' : 'ok';
@@ -871,6 +997,11 @@
       if (temp == null || temp < w) S.alerts[k] = false;
       else if (c === 'bad' && first('thermal-alerts')?.checked && !S.alerts[k]) { S.alerts[k] = true; raiseAlert(t('thermal-alert', { part: k.toUpperCase(), temp })); }
     });
+    if (S.cap) {
+      if (temps.cpu != null) S.cap.cpuMax = Math.max(S.cap.cpuMax ?? temps.cpu, temps.cpu);
+      const pct = freq && freq.value != null ? freq.percentOfNominal : null;
+      if (pct != null) S.cap.freqMin = Math.min(S.cap.freqMin ?? pct, pct);
+    }
     /* fan-stop-alert: un ventilador a 0 rpm con la CPU o la GPU en la temperatura de aviso o más. */
     const hot = ['cpu', 'gpu'].filter(k => temps[k] != null && temps[k] >= w).sort((x, y) => temps[y] - temps[x])[0];
     const stopped = fans.filter(f => f.value === 0);
@@ -970,6 +1101,12 @@
     if (id === 'profile-save') saveProfile();
     if (id === 'launch-options-copy') copyLaunchOptions();
     if (id === 'export-diagnostics') exportDiagnostics(el);
+    if (id === 'perf-measure') measure(el);
+    if (id === 'perf-restore-measure') {
+      $('.perfSess').hidden = true;
+      revert().then(ok => { if (ok) measure(first('perf-measure')); });
+    }
+    if (id === 'perf-cancel') $('.perfSess').hidden = true;
     if (id === 'always-on-top') { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', on); el.classList.toggle('on', on); api.win('always-on-top', on); }
   });
 
@@ -1046,7 +1183,7 @@
     }
     /* Juegos de Steam del equipo; adaptadores y recomendaciones llegan en M4. */
     D.steamRecs = D.steamRecs || [];
-    Object.assign(S, { admin: D.elevated, game: Math.max(0, D.games.findIndex(g => g.running)), hist: [], rt: false, alerts: {}, rb: [], turbo: false, fps: [], lastSensors: null, fanIds: '', released: [], chk: [], stc: D.steamRecs.map(s => !!s.checked) });
+    Object.assign(S, { admin: D.elevated, game: Math.max(0, D.games.findIndex(g => g.running)), hist: [], rt: false, alerts: {}, rb: [], turbo: false, fps: [], lastSensors: null, cap: null, fanIds: '', released: [], chk: [], stc: D.steamRecs.map(s => !!s.checked) });
     waitHide();
     $$('[data-touched]').forEach(x => { delete x.dataset.touched; });
 
