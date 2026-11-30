@@ -129,6 +129,20 @@ pub(crate) fn gpu_vendor(name: &str) -> GpuVendor {
     }
 }
 
+/// PID del dueño de la ventana en primer plano: la primera de la capa `normal` en una lista de
+/// ventanas ordenada de delante a atrás, dada como `(kCGWindowLayer, kCGWindowOwnerPID)`. Las
+/// capas por encima (menús, Dock, barra de estado) no son la ventana de una app. `None` si no
+/// hay ninguna, o si a la primera le falta el PID o no es válido.
+pub(crate) fn front_window_owner(
+    windows: impl IntoIterator<Item = (Option<i64>, Option<i64>)>,
+    normal: i64,
+) -> Option<u32> {
+    let (_, pid) = windows
+        .into_iter()
+        .find(|(layer, _)| *layer == Some(normal))?;
+    pid.and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,5 +249,32 @@ mod tests {
         assert_eq!(gpu_vendor("Intel(R) UHD Graphics 630"), GpuVendor::Intel);
         assert_eq!(gpu_vendor("NVIDIA GeForce GT 750M"), GpuVendor::Nvidia);
         assert_eq!(gpu_vendor("Otra"), GpuVendor::Other);
+    }
+
+    #[test]
+    fn the_front_window_is_the_first_one_in_the_normal_layer() {
+        // Barra de menús (24) y Dock (20) delante; después la app y otra detrás.
+        let windows = [
+            (Some(24), Some(90)),
+            (Some(20), Some(91)),
+            (Some(0), Some(500)),
+            (Some(0), Some(600)),
+        ];
+        assert_eq!(front_window_owner(windows, 0), Some(500));
+        assert_eq!(front_window_owner(windows, 20), Some(91));
+        assert_eq!(front_window_owner([], 0), None);
+        assert_eq!(front_window_owner([(Some(24), Some(90))], 0), None);
+        // Sin capa no se sabe si es la de una app: no cuenta.
+        assert_eq!(
+            front_window_owner([(None, Some(7)), (Some(0), Some(8))], 0),
+            Some(8)
+        );
+        // La primera de la capa decide, aunque le falte el PID o no valga.
+        assert_eq!(
+            front_window_owner([(Some(0), None), (Some(0), Some(8))], 0),
+            None
+        );
+        assert_eq!(front_window_owner([(Some(0), Some(0))], 0), None);
+        assert_eq!(front_window_owner([(Some(0), Some(-1))], 0), None);
     }
 }

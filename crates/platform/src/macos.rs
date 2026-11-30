@@ -3,6 +3,7 @@
 mod cf;
 mod devices;
 mod display;
+mod foreground;
 mod hardware;
 mod inventory;
 mod process;

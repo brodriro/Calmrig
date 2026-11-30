@@ -18,8 +18,7 @@
 //!   se puede fijar un hilo a una CPU, solo dar pistas al planificador). No se simula:
 //!   `CapabilitySet::affinity` es `false`.
 //!
-//! Pendiente: `taskpolicy`/QoS, el primer plano (`NSWorkspace.frontmostApplication`) y el
-//! helper con `SMAppService` para lo que pide root.
+//! Pendiente: `taskpolicy`/QoS y el helper con `SMAppService` para lo que pide root.
 
 #![allow(unsafe_code)]
 
@@ -164,8 +163,10 @@ impl ProcessControl for MacosPlatform {
         self.signal(target, libc::SIGKILL)
     }
 
+    /// Dueño de la ventana normal que está más delante; `None` sin sesión gráfica, sin
+    /// ventanas o si el proceso terminó entre la lista y la consulta.
     fn foreground(&self) -> Result<Option<Target>> {
-        Err(PlatformError::Unsupported("primer plano en macOS"))
+        Ok(super::foreground::front_pid().and_then(target_of))
     }
 
     fn suspended(&self) -> Result<Vec<u32>> {
@@ -452,9 +453,15 @@ mod tests {
         let caps = MacosPlatform::new().capabilities();
         assert!(caps.set_priority && caps.suspend && caps.kill);
         assert!(!caps.affinity);
-        assert_eq!(
-            MacosPlatform::new().foreground(),
-            Err(PlatformError::Unsupported("primer plano en macOS"))
-        );
+    }
+
+    /// En una sesión gráfica, el primer plano es un proceso vivo; sin ella (CI), `None`.
+    #[test]
+    fn foreground_is_a_live_process_or_none() {
+        let m = MacosPlatform::new();
+        if let Some(front) = m.foreground().unwrap() {
+            assert!(front.pid > 0);
+            assert!(m.is_same_process(&front).unwrap());
+        }
     }
 }

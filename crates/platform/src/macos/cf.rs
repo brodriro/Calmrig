@@ -153,9 +153,20 @@ pub(super) unsafe fn value(dict: CFTypeRef, key: &str) -> CFTypeRef {
     let Some(key) = string_ref(key) else {
         return std::ptr::null();
     };
-    if dict.is_null() {
+    // SAFETY: `key` es un `CFString` vivo durante la llamada; lo demás, el contrato de la
+    // función.
+    unsafe { value_for(dict, key.get()) }
+}
+
+/// Valor de la clave `key` (una constante `CFString` del framework) en un `CFDictionary`, sin
+/// tomar su propiedad; nulo si `dict` es nulo o la clave no está.
+///
+/// # Safety
+/// `dict` es nulo o un `CFDictionary` vivo, y `key` un `CFString` vivo durante la llamada.
+pub(super) unsafe fn value_for(dict: CFTypeRef, key: CFTypeRef) -> CFTypeRef {
+    if dict.is_null() || key.is_null() {
         return std::ptr::null();
     }
-    // SAFETY: `dict` es un diccionario vivo y `key` un `CFString` vivo durante la llamada.
-    unsafe { CFDictionaryGetValue(dict, key.get()) }
+    // SAFETY: `dict` es un diccionario vivo y `key` un `CFString` vivo (contrato de la función).
+    unsafe { CFDictionaryGetValue(dict, key) }
 }
