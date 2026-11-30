@@ -173,6 +173,15 @@ pub(super) fn power_sources() -> Vec<(Option<String>, Option<String>, Option<i64
 }
 
 /// Batería interna; `None` si no hay o no dice de dónde toma la corriente.
+/// Portátil si IOPowerSources da una batería interna (V48); si no, `None`.
+pub(super) fn laptop() -> Option<bool> {
+    let kinds: Vec<_> = power_sources()
+        .into_iter()
+        .map(|(kind, _, _)| kind)
+        .collect();
+    apple::laptop(&kinds)
+}
+
 pub(super) fn battery() -> Option<Battery> {
     let sources: Vec<_> = power_sources()
         .into_iter()

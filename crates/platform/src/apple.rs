@@ -112,6 +112,18 @@ pub(crate) fn battery(sources: &[(Option<String>, Option<String>)]) -> Option<Ba
     }
 }
 
+/// Portátil por las fuentes de `IOPSCopyPowerSourcesList` (solo su `Type`): `Some(true)` si hay
+/// una batería interna (`kIOPSInternalBatteryType`). Apple no tiene una API de formato del
+/// equipo; que la batería interna marque un portátil es una decisión del usuario (2026-11-30,
+/// V48). Sin batería interna queda `None`: una lista vacía no distingue un sobremesa de un
+/// fallo de IOKit.
+pub(crate) fn laptop(kinds: &[Option<String>]) -> Option<bool> {
+    kinds
+        .iter()
+        .any(|kind| kind.as_deref() == Some(INTERNAL_BATTERY))
+        .then_some(true)
+}
+
 /// Fabricante por el nombre que da Metal (`MTLDevice.name`). Metal no da el id PCI, así que
 /// solo se reconoce si el nombre empieza por el fabricante; si no, [`GpuVendor::Other`].
 pub(crate) fn gpu_vendor(name: &str) -> GpuVendor {
@@ -222,6 +234,14 @@ mod tests {
             modes([m(1280, 720, 60)], m(2880, 1800, 120)),
             [m(1280, 720, 60), m(2880, 1800, 120)]
         );
+    }
+
+    #[test]
+    fn laptop_only_with_an_internal_battery() {
+        let k = |t: &str| Some(t.to_owned());
+        assert_eq!(laptop(&[]), None);
+        assert_eq!(laptop(&[k("UPS")]), None);
+        assert_eq!(laptop(&[None, k(INTERNAL_BATTERY)]), Some(true));
     }
 
     #[test]

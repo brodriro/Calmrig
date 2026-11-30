@@ -28,7 +28,7 @@ impl Inventory for MacosPlatform {
     }
 
     fn laptop(&self) -> Result<Option<bool>> {
-        Ok(None)
+        Ok(inventory::laptop())
     }
 
     fn total_memory(&self) -> Result<Option<u64>> {
