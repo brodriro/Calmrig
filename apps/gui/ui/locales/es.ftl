@@ -242,6 +242,7 @@ fps-live-needs-admin = Los FPS en vivo piden admin o el grupo «Performance Log 
 fps-live-measuring = En pausa mientras «Medir» captura.
 fps-live-starting = Empezando a medir…
 fps-live-no-frames = El juego no presentó ningún fotograma en el último segundo.
+fps-live-no-mangohud-log = MangoHud no está registrando el juego: lánzalo con `mangohud %command%` y pon `output_folder` y `autostart_log=1` en MangoHud.conf.
 physical-cores = { $n } núcleos físicos
 threads = { $n } hilos
 gpu-system = La que elija el sistema (sin cambios)

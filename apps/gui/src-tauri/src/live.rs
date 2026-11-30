@@ -11,7 +11,9 @@
 //!   helper abierto el contador se queda en «No disponible» con su motivo y no se reintenta ni
 //!   se pide elevar; al abrir el helper (botón de administrador) la sesión sigue en él.
 //!
-//! Solo Windows por ahora: en Linux y macOS no se emite nada y la UI muestra «No disponible».
+//! En Linux (2026-11-30) se sigue el log de MangoHud (`LinuxPlatform::live_frames`): sin
+//! permisos especiales, y si MangoHud no registra el juego el motivo es `no-mangohud-log`. En
+//! macOS no se emite nada y la UI muestra «No disponible».
 
 use framerush_platform::{FrameSample, Lang};
 use serde::Serialize;
@@ -24,15 +26,15 @@ use std::sync::{Arc, Mutex};
 #[serde(rename_all = "camelCase")]
 pub struct FpsEvent {
     fps: Option<u32>,
-    /// `no-game`, `no-presentmon`, `needs-admin`, `measuring`, `starting`, `no-frames` o
-    /// `error`; `null` con `fps`.
+    /// `no-game`, `no-presentmon`, `needs-admin`, `no-mangohud-log`, `measuring`, `starting`,
+    /// `no-frames` o `error`; `null` con `fps`.
     reason: Option<&'static str>,
     /// Detalle de `error`, en el idioma de la UI.
     error: Option<String>,
 }
 
 // Sin el hilo de Windows, solo los tests usan lo que sigue.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 impl FpsEvent {
     fn reason(reason: &'static str) -> Self {
         Self {
@@ -42,7 +44,7 @@ impl FpsEvent {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn error(error: String) -> Self {
         Self {
             fps: None,
@@ -66,7 +68,7 @@ impl FpsEvent {
 
 /// FPS medios de una ventana (`core::sample_stats`, como «Medir»), redondeados; `None` sin
 /// fotogramas válidos.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn window_fps(frames: &[FrameSample]) -> Option<u32> {
     framerush_core::sample_stats(frames).map(|s| s.avg_fps.round() as u32)
 }
@@ -76,13 +78,13 @@ fn window_fps(frames: &[FrameSample]) -> Option<u32> {
 pub struct LiveFps(Arc<Shared>);
 
 #[derive(Default)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 struct Shared {
     /// Juego que se sigue y el idioma de la UI; `None` = ninguno.
     follow: Mutex<Option<(u32, Lang)>>,
     /// Capturas de «Medir» en curso: mientras haya alguna no hay sesión continua.
     paused: AtomicUsize,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     session: Mutex<Option<imp::Session>>,
 }
 
@@ -107,7 +109,7 @@ impl LiveFps {
 
     /// Cierra la sesión continua, si la hay (al pausar, al dejar de seguir y al salir).
     pub fn stop(&self) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if let Ok(mut s) = self.0.session.lock() {
             s.take();
         }
@@ -124,7 +126,7 @@ impl Drop for Pause {
 }
 
 /// Arranca el hilo del contador, que dura lo que la app.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn spawn(app: tauri::AppHandle, live: LiveFps) {
     use tauri::Emitter;
     std::thread::spawn(move || {
@@ -142,16 +144,26 @@ pub fn spawn(app: tauri::AppHandle, live: LiveFps) {
     });
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn spawn(_app: tauri::AppHandle, _live: LiveFps) {}
+
+/// El proceso del juego `appid` que se mide: como en «Medir», el que más memoria usa de los de
+/// su carpeta.
+#[cfg(any(windows, target_os = "linux"))]
+fn game_process(appid: u32, lang: Lang) -> Option<framerush_platform::Target> {
+    let processes = framerush_platform::scan_processes().ok()?;
+    let targets = crate::snapshot::game_targets(appid, &processes, lang).ok()?;
+    processes
+        .iter()
+        .filter(|p| targets.contains(&p.target))
+        .max_by_key(|p| p.memory_bytes)
+        .map(|p| p.target.clone())
+}
 
 #[cfg(windows)]
 mod imp {
-    use super::{FpsEvent, Shared};
-    use crate::snapshot::game_targets;
-    use framerush_platform::{
-        LiveFrames, PlatformError, ProcessControl, Target, WindowsPlatform, scan_processes,
-    };
+    use super::{FpsEvent, Shared, game_process};
+    use framerush_platform::{LiveFrames, PlatformError, ProcessControl, Target, WindowsPlatform};
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
     use tauri::{AppHandle, Manager};
@@ -295,17 +307,134 @@ mod imp {
         idle.next = Some(Instant::now() + RETRY_AFTER);
         FpsEvent::error(e.message(lang))
     }
+}
 
-    /// El proceso del juego `appid` que se mide: como en «Medir», el que más memoria usa de
-    /// los de su carpeta.
-    fn game_process(appid: u32, lang: framerush_platform::Lang) -> Option<Target> {
-        let processes = scan_processes().ok()?;
-        let targets = game_targets(appid, &processes, lang).ok()?;
-        processes
-            .iter()
-            .filter(|p| targets.contains(&p.target))
-            .max_by_key(|p| p.memory_bytes)
-            .map(|p| p.target.clone())
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::{FpsEvent, Shared, game_process};
+    use framerush_platform::{LinuxPlatform, LiveLog, PlatformError, Target};
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    use tauri::AppHandle;
+
+    /// Cada cuánto se emiten los FPS: la ventana es lo que pasó entre dos ticks.
+    pub(super) const TICK: Duration = Duration::from_secs(1);
+    /// Cada cuánto se busca el juego (o un log nuevo de MangoHud) sin sesión.
+    const CHECK_EVERY: Duration = Duration::from_secs(3);
+    /// Ticks seguidos sin filas nuevas, sin haber recibido nunca ninguna, para dar por hecho
+    /// que MangoHud no registra este juego (puede ser un log viejo).
+    const NOT_LOGGING_TICKS: u32 = 5;
+    /// Espera tras un fallo antes de volver a abrir el log.
+    const RETRY_AFTER: Duration = Duration::from_secs(15);
+
+    pub(super) struct Session {
+        appid: u32,
+        log: LiveLog,
+        got_frames: bool,
+        empty_ticks: u32,
+    }
+
+    /// Lo que recuerda el hilo sin sesión.
+    #[derive(Default)]
+    pub(super) struct Idle {
+        next: Option<Instant>,
+        last: Option<FpsEvent>,
+    }
+
+    pub(super) fn tick(_app: &AppHandle, shared: &Shared, idle: &mut Idle) -> FpsEvent {
+        let follow = shared.follow.lock().ok().and_then(|f| *f);
+        let Ok(mut session) = shared.session.lock() else {
+            return FpsEvent::reason("no-game");
+        };
+        if shared.paused.load(Ordering::SeqCst) > 0 {
+            session.take();
+            return FpsEvent::reason("measuring");
+        }
+        let Some((appid, lang)) = follow else {
+            session.take();
+            return FpsEvent::reason("no-game");
+        };
+        if session.as_ref().is_some_and(|s| s.appid != appid) {
+            session.take();
+            idle.next = None;
+        }
+        if let Some(s) = session.as_mut() {
+            let (event, keep) = read(s, idle, lang);
+            if !keep {
+                session.take();
+                idle.last = Some(event.clone());
+            }
+            return event;
+        }
+        if idle.next.is_some_and(|n| Instant::now() < n) {
+            return idle.last.clone().unwrap_or(FpsEvent::reason("no-game"));
+        }
+        idle.next = Some(Instant::now() + CHECK_EVERY);
+        let event = match game_process(appid, lang) {
+            None => FpsEvent::reason("no-game"),
+            Some(target) => open(appid, &target, &mut session, idle, lang),
+        };
+        idle.last = Some(event.clone());
+        event
+    }
+
+    fn open(
+        appid: u32,
+        target: &Target,
+        session: &mut Option<Session>,
+        idle: &mut Idle,
+        lang: framerush_platform::Lang,
+    ) -> FpsEvent {
+        match LinuxPlatform::new().live_frames(target) {
+            Ok(log) => {
+                tracing::info!(
+                    pid = target.pid,
+                    "FPS en vivo: siguiendo el log de MangoHud"
+                );
+                *session = Some(Session {
+                    appid,
+                    log,
+                    got_frames: false,
+                    empty_ticks: 0,
+                });
+                FpsEvent::reason("starting")
+            }
+            // Sin ningún log: MangoHud no registra; se vuelve a buscar en `CHECK_EVERY`.
+            Err(PlatformError::NotFound(_)) => FpsEvent::reason("no-mangohud-log"),
+            Err(e) => failed(e, idle, lang),
+        }
+    }
+
+    /// Los FPS de la última ventana del log y si se sigue leyendo.
+    fn read(s: &mut Session, idle: &mut Idle, lang: framerush_platform::Lang) -> (FpsEvent, bool) {
+        match s.log.take() {
+            Ok(Some(frames)) if frames.is_empty() && !s.got_frames => {
+                s.empty_ticks += 1;
+                if s.empty_ticks >= NOT_LOGGING_TICKS {
+                    // Quizá un log viejo: se vuelve a buscar el más reciente.
+                    tracing::info!(error = %s.log.not_logging(), "FPS en vivo: el log no crece");
+                    idle.next = Some(Instant::now() + CHECK_EVERY);
+                    return (FpsEvent::reason("no-mangohud-log"), false);
+                }
+                (FpsEvent::reason("starting"), true)
+            }
+            Ok(Some(frames)) => {
+                s.got_frames |= !frames.is_empty();
+                (FpsEvent::window(&frames), true)
+            }
+            Ok(None) => {
+                tracing::info!("FPS en vivo: el juego se cerró");
+                idle.next = None;
+                (FpsEvent::reason("no-game"), false)
+            }
+            Err(e) => (failed(e, idle, lang), false),
+        }
+    }
+
+    fn failed(e: PlatformError, idle: &mut Idle, lang: framerush_platform::Lang) -> FpsEvent {
+        tracing::warn!(error = %e, "FPS en vivo: no se pudo leer el log de MangoHud");
+        idle.next = Some(Instant::now() + RETRY_AFTER);
+        FpsEvent::error(e.message(lang))
     }
 }
 
