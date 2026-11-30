@@ -683,18 +683,37 @@ pub struct Measurement {
     stutter_factor: f64,
     /// Un tramo por segundo, para el gráfico.
     series: Vec<framerush_core::FrameStats>,
+    /// `false` si el juego no estuvo en primer plano en alguna comprobación de la captura (o
+    /// no se pudo leer): como en `framerush bench`, esa captura se descarta.
+    focused: bool,
+    /// Tope de `fps-cap` que sugiere esta captura (hipótesis sin medir: hay que probarla, nunca
+    /// se aplica sola); `None` si no hay sugerencia.
+    fps_cap: Option<framerush_core::FpsCapSuggestion>,
 }
+
+/// Cada cuánto se mira, durante una captura, si el juego sigue en primer plano y si se canceló.
+#[cfg(windows)]
+const FOCUS_EVERY: Duration = Duration::from_millis(500);
 
 /// Mide el juego `appid` durante `seconds` con PresentMon. El proceso medido es, de los que
 /// están bajo la carpeta del juego, el que más memoria usa (PLAN.md, `perf-measure`). Sin
-/// privilegios para la sesión ETW pasa por el helper si está abierto.
+/// privilegios para la sesión ETW pasa por el helper si está abierto. Mientras dura la
+/// captura mira si el juego sigue en primer plano y si `cancel` se marcó; al cancelar da
+/// `None` sin esperar a PresentMon (termina solo al acabar su tiempo) y la captura se tira.
+/// `refresh_hz` son los Hz del monitor del juego para la sugerencia de `fps-cap`.
 #[cfg(windows)]
 pub fn measure_fps(
     appid: u32,
     seconds: u32,
+    refresh_hz: Option<u32>,
+    cancel: &std::sync::atomic::AtomicBool,
     helper: Option<Elevated>,
     lang: Lang,
-) -> Result<Measurement> {
+) -> Result<Option<Measurement>> {
+    use framerush_platform::ProcessControl;
+    use std::sync::atomic::Ordering;
+    use std::sync::mpsc;
+
     let processes = framerush_platform::scan_processes().context(lang.pick(
         "no se pudo listar los procesos",
         "could not list the processes",
@@ -711,15 +730,39 @@ pub fn measure_fps(
         None => framerush_platform::WindowsPlatform::new(),
     };
     tracing::info!(game = %game.name, pid = game.target.pid, seconds, "medición de FPS");
-    let frames = platform
-        .capture_frames(&game.target, seconds)
-        .map_err(|e| match e {
-            PlatformError::AccessDenied(_) if !elevated => anyhow::anyhow!(lang.pick(
-                "medir los FPS pide admin: pulsa el botón de administrador y vuelve a medir",
-                "measuring FPS needs admin: press the administrator button and measure again",
+    let target = game.target.clone();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(platform.capture_frames(&target, seconds));
+    });
+    let watch = framerush_platform::WindowsPlatform::new();
+    let pid = game.target.pid;
+    // Una lectura fallida cuenta como fuera de primer plano (como en `framerush bench`).
+    let in_front = || matches!(watch.foreground(), Ok(Some(t)) if t.pid == pid);
+    let mut focused = in_front();
+    let captured = loop {
+        match rx.recv_timeout(FOCUS_EVERY) {
+            Ok(frames) => break frames,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if cancel.load(Ordering::SeqCst) {
+                    tracing::info!(game = %game.name, "medición de FPS cancelada");
+                    return Ok(None);
+                }
+                focused &= in_front();
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => anyhow::bail!(lang.pick(
+                "la medición se cortó sin resultado",
+                "the measurement stopped without a result",
             )),
-            e => anyhow::anyhow!(e.message(lang)),
-        })?;
+        }
+    };
+    let frames = captured.map_err(|e| match e {
+        PlatformError::AccessDenied(_) if !elevated => anyhow::anyhow!(lang.pick(
+            "medir los FPS pide admin: pulsa el botón de administrador y vuelve a medir",
+            "measuring FPS needs admin: press the administrator button and measure again",
+        )),
+        e => anyhow::anyhow!(e.message(lang)),
+    })?;
     let stats = framerush_core::sample_stats(&frames).with_context(|| {
         lang.pick(
             format!(
@@ -735,21 +778,32 @@ pub fn measure_fps(
     let series = framerush_core::sample_windows(&frames, 1000.0);
     // FPS de cada segundo, para ver en el log si una caída es al principio o dura toda la captura.
     let per_second: Vec<u32> = series.iter().map(|s| s.avg_fps.round() as u32).collect();
-    tracing::info!(?stats, ?per_second, "medición de FPS hecha");
-    Ok(Measurement {
+    let fps_cap = framerush_core::suggest_fps_cap(Some(&stats), refresh_hz).ok();
+    tracing::info!(
+        ?stats,
+        ?per_second,
+        focused,
+        ?fps_cap,
+        "medición de FPS hecha"
+    );
+    Ok(Some(Measurement {
         stats,
         stutter_factor: framerush_core::STUTTER_FACTOR,
         series,
-    })
+        focused,
+        fps_cap,
+    }))
 }
 
 #[cfg(not(windows))]
 pub fn measure_fps(
     _appid: u32,
     _seconds: u32,
+    _refresh_hz: Option<u32>,
+    _cancel: &std::sync::atomic::AtomicBool,
     _helper: Option<Elevated>,
     lang: Lang,
-) -> Result<Measurement> {
+) -> Result<Option<Measurement>> {
     anyhow::bail!(lang.pick(
         "medir los FPS solo está implementado en Windows por ahora",
         "measuring FPS is only implemented on Windows for now",

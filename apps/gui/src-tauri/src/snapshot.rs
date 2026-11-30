@@ -85,6 +85,9 @@ struct Device {
     /// `null` si el SO no dice si es un portátil.
     laptop: Option<bool>,
     displays: Vec<DisplayView>,
+    /// Hz del monitor en el que se supone el juego (`core::game_refresh_hz`); `null` si no se
+    /// sabe (la sugerencia de `fps-cap` sale entonces como estimada).
+    refresh_hz: Option<u32>,
     /// `null` sin batería o si no se pudo leer.
     battery: Option<BatteryView>,
     battery_warning: bool,
@@ -474,6 +477,7 @@ fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
                 resolutions: resolutions(x),
             })
             .collect(),
+        refresh_hz: framerush_core::game_refresh_hz(d),
         battery: d.battery.map(|b| BatteryView {
             discharging: b.discharging,
         }),

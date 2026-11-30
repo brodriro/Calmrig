@@ -23,12 +23,13 @@
 //! - evento `device-changed` (It6.1): cambió la pantalla, la alimentación o los dispositivos; la
 //!   UI vuelve a leer el equipo.
 //! - `export_diagnostics` (It4.5): informe JSON en Descargas con los logs locales de `tracing`.
-//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (solo Windows).
+//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (solo Windows); la UI alterna capturas A y B como `framerush bench`, `cancel_measure` corta la captura en curso y `bench_summary` compara cada lado.
 
 // Sin consola en las compilaciones de release de Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod bench;
 mod diagnostics;
 mod error;
 mod launch;
@@ -39,9 +40,9 @@ mod snapshot;
 use actions::Elevated;
 use framerush_core::Lang;
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -543,20 +544,42 @@ async fn limit_row(
     )
 }
 
+/// `cancel_measure` marca la captura de «Medir» en curso para que termine sin resultado.
+#[derive(Default)]
+struct MeasureCancel(Arc<AtomicBool>);
+
 /// «Medir» (`perf-measure`, It3.1): captura los FPS del juego `appid` durante `seconds`.
+/// `refresh_hz` (los Hz del monitor del juego, del snapshot) es para la sugerencia de `fps-cap`.
+/// `null` si se canceló con `cancel_measure`.
 #[tauri::command]
 async fn measure_fps(
     appid: u32,
     seconds: u32,
+    refresh_hz: Option<u32>,
     lang: Lang,
     sensors: tauri::State<'_, Sensors>,
-) -> Result<actions::Measurement, String> {
+    cancel: tauri::State<'_, MeasureCancel>,
+) -> Result<Option<actions::Measurement>, String> {
     let helper = helper(&sensors, lang)?;
+    let cancel = Arc::clone(&cancel.0);
+    cancel.store(false, Ordering::SeqCst);
     blocking(lang, move || {
-        actions::measure_fps(appid, seconds, helper, lang)
+        actions::measure_fps(appid, seconds, refresh_hz, &cancel, helper, lang)
     })
     .await
     .inspect_err(|e| tracing::error!(error = %e, "la medición de FPS falló"))
+}
+
+/// Corta la captura de «Medir» en curso (la UI restaura el equipo después).
+#[tauri::command]
+fn cancel_measure(cancel: tauri::State<'_, MeasureCancel>) {
+    cancel.0.store(true, Ordering::SeqCst);
+}
+
+/// Compara las capturas A (restaurado) y B (aplicado) de «Medir», métrica a métrica.
+#[tauri::command]
+fn bench_summary(a: Vec<bench::Sample>, b: Vec<bench::Sample>) -> Vec<bench::Row> {
+    bench::summary(&a, &b)
 }
 
 /// Procesos congelados por otro programa (`foreign-frozen`).
@@ -723,7 +746,9 @@ fn main() -> anyhow::Result<()> {
             tray_labels,
             arm_turbo,
             set_auto_apply,
-            measure_fps
+            measure_fps,
+            cancel_measure,
+            bench_summary
         ])
         .setup(|app| {
             // Aquí y no antes: una segunda instancia ya ha salido (single-instance) y no pisa el
@@ -735,6 +760,7 @@ fn main() -> anyhow::Result<()> {
             app.manage(Sensors(Mutex::new(state)));
             app.manage(Watchdog(Mutex::new(None)));
             app.manage(Closed(AtomicBool::new(false)));
+            app.manage(MeasureCancel::default());
             app.manage(launch::Launch::default());
             launch::spawn(app.handle().clone());
             overlay::tray(app)?;

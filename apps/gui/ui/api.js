@@ -88,8 +88,19 @@
      * { stats: { frames, avgFps, low1Fps, low01Fps, avgFrametimeMs, stutters, avgCpuBusyMs,
      * avgGpuBusyMs, bound }, stutterFactor, series: [igual, uno por segundo] }. avgCpuBusyMs y
      * avgGpuBusyMs son null si PresentMon no los dio; bound es cpu, gpu o unknown.
+     * focused: false si el juego no estuvo siempre en primer plano (la captura se descarta).
+     * fpsCap: { cap, basis: onePercentLow | refreshRate, refreshHz } o null; es una hipótesis.
+     * `refreshHz` (device.refreshHz) puede ser null. null si se canceló con cancelMeasure().
      */
-    measureFps(appid, seconds) { return T.core.invoke('measure_fps', { appid, seconds, lang: lang() }); },
+    measureFps(appid, seconds, refreshHz) { return T.core.invoke('measure_fps', { appid, seconds, refreshHz: refreshHz ?? null, lang: lang() }); },
+    /* Corta la captura en curso de measureFps (que devuelve null). */
+    cancelMeasure() { return T.core.invoke('cancel_measure'); },
+    /*
+     * Compara las capturas A y B (los `stats` de measureFps): [{ metric, higherIsBetter,
+     * comparison: { a: { n, mean, sd }, b, delta, delta_pct, verdict: Mejora | Empeora |
+     * DentroDelRuido } o null si no concluye }]. metric es un campo de stats.
+     */
+    benchSummary(a, b) { return T.core.invoke('bench_summary', { a, b }); },
 
     /*
      * P4 (la decisión vive en launch.rs): armTurbo marca el juego lanzado con «Jugar ahora» (null
