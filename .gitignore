@@ -17,6 +17,8 @@ apps/gui/src-tauri/target/
 apps/gui/src-tauri/gen/
 # Sidecars que copian scripts/package-windows.ps1 y scripts/package-linux.sh
 apps/gui/src-tauri/binaries/
+# Driver y módulos de PawnIO que descarga scripts/package-windows.ps1
+apps/gui/src-tauri/pawnio/
 
 # Sesiones/logs locales
 session.json
