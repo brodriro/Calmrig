@@ -110,70 +110,138 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
     }
 }
 
-/// Fotogramas de `pid` en el CSV de PresentMon: `MsBetweenPresents` y, si están, `MsCPUBusy` y
-/// `MsGPUBusy` (columnas por defecto de la consola 2.6.0, README-ConsoleApplication.md). Si el
-/// proceso tiene varias cadenas de intercambio (`SwapChainAddress`), se queda con la que más
-/// fotogramas tiene: la del juego. Las filas sin frametime (`NA`) no cuentan; un `NA` en CPU o
-/// GPU deja solo ese dato en `None`.
-fn parse(csv: &str, pid: u32) -> Vec<FrameSample> {
-    let mut lines = csv.lines();
-    let Some(header) = lines.next() else {
-        return Vec::new();
-    };
-    let cols: Vec<&str> = header.trim().split(',').collect();
-    let at = |name: &str| cols.iter().position(|c| *c == name);
-    let (Some(pid_col), Some(chain_col), Some(ms_col)) = (
-        at("ProcessID"),
-        at("SwapChainAddress"),
-        at("MsBetweenPresents"),
-    ) else {
-        return Vec::new();
-    };
-    // Opcionales: sin ellas el fotograma sigue valiendo, sin el dato de CPU o GPU.
-    let (cpu_col, gpu_col) = (at("MsCPUBusy"), at("MsGPUBusy"));
-    let app_first = cols.first() == Some(&"Application");
-    let pid = pid.to_string();
-    let mut chains: Vec<(String, Vec<FrameSample>)> = Vec::new();
-    for line in lines {
+/// Columnas del CSV de PresentMon que se leen: `MsBetweenPresents` y, si están, `MsCPUBusy` y
+/// `MsGPUBusy` (columnas por defecto de la consola 2.6.0, README-ConsoleApplication.md).
+#[derive(Debug, Clone)]
+struct Columns {
+    len: usize,
+    pid: usize,
+    chain: usize,
+    ms: usize,
+    /// Opcionales: sin ellas el fotograma sigue valiendo, sin el dato de CPU o GPU.
+    cpu: Option<usize>,
+    gpu: Option<usize>,
+    app_first: bool,
+}
+
+impl Columns {
+    /// Las columnas de la cabecera; `None` si falta alguna de las obligatorias.
+    fn new(header: &str) -> Option<Self> {
+        let cols: Vec<&str> = header.trim().split(',').collect();
+        let at = |name: &str| cols.iter().position(|c| *c == name);
+        Some(Self {
+            len: cols.len(),
+            pid: at("ProcessID")?,
+            chain: at("SwapChainAddress")?,
+            ms: at("MsBetweenPresents")?,
+            cpu: at("MsCPUBusy"),
+            gpu: at("MsGPUBusy"),
+            app_first: cols.first() == Some(&"Application"),
+        })
+    }
+
+    /// `(PID, cadena de intercambio, fotograma)` de una fila. Las filas sin frametime (`NA`) no
+    /// cuentan; un `NA` en CPU o GPU deja solo ese dato en `None`.
+    fn row<'a>(&self, line: &'a str) -> Option<(&'a str, &'a str, FrameSample)> {
         let fields: Vec<&str> = line.trim().split(',').collect();
         // PresentMon no entrecomilla: una coma en el nombre del proceso (la primera columna)
         // desplaza el resto.
-        let Some(extra) = fields.len().checked_sub(cols.len()) else {
-            continue;
-        };
-        if extra > 0 && !app_first {
-            continue;
+        let extra = fields.len().checked_sub(self.len)?;
+        if extra > 0 && !self.app_first {
+            return None;
         }
         let get = |i: usize| fields.get(if i == 0 { 0 } else { i + extra }).copied();
-        if get(pid_col) != Some(pid.as_str()) {
-            continue;
-        }
         let number = |col: Option<usize>| {
             col.and_then(get)
                 .and_then(|v| v.parse::<f64>().ok())
                 .filter(|v| v.is_finite())
         };
-        let Some(ms) = number(Some(ms_col)).filter(|v| *v > 0.0) else {
-            continue;
-        };
+        let ms = number(Some(self.ms)).filter(|v| *v > 0.0)?;
         let frame = FrameSample {
             frametime_ms: ms,
-            cpu_busy_ms: number(cpu_col).filter(|v| *v >= 0.0),
-            gpu_busy_ms: number(gpu_col).filter(|v| *v >= 0.0),
+            cpu_busy_ms: number(self.cpu).filter(|v| *v >= 0.0),
+            gpu_busy_ms: number(self.gpu).filter(|v| *v >= 0.0),
         };
-        let chain = get(chain_col).unwrap_or_default();
-        match chains.iter_mut().find(|(c, _)| c == chain) {
-            Some((_, frames)) => frames.push(frame),
-            None => chains.push((chain.to_owned(), vec![frame])),
+        Some((get(self.pid)?, get(self.chain).unwrap_or_default(), frame))
+    }
+}
+
+/// Fotogramas de `pid` en el CSV de PresentMon ([`Columns`]). Si el proceso tiene varias
+/// cadenas de intercambio (`SwapChainAddress`), se queda con la que más fotogramas tiene: la
+/// del juego.
+fn parse(csv: &str, pid: u32) -> Vec<FrameSample> {
+    let mut stream = Stream::new(pid);
+    for line in csv.lines() {
+        stream.push(line);
+    }
+    stream.take()
+}
+
+/// El CSV de PresentMon línea a línea (la primera es la cabecera): guarda los fotogramas de
+/// `pid` hasta que se piden con [`Stream::take`].
+#[derive(Debug)]
+struct Stream {
+    pid: String,
+    /// `None` hasta leer la cabecera, y si a la cabecera le faltan columnas.
+    cols: Option<Columns>,
+    header_read: bool,
+    /// Fotogramas de cada cadena desde que empezó la sesión, en el orden en que aparecen.
+    chains: Vec<(String, usize)>,
+    /// Fotogramas sin pedir y el índice de su cadena en `chains`.
+    pending: Vec<(usize, FrameSample)>,
+}
+
+impl Stream {
+    fn new(pid: u32) -> Self {
+        Self {
+            pid: pid.to_string(),
+            cols: None,
+            header_read: false,
+            chains: Vec::new(),
+            pending: Vec::new(),
         }
     }
-    // `max_by_key` se queda con el último empate; `rev` hace que gane la primera cadena vista.
-    chains
-        .into_iter()
-        .rev()
-        .max_by_key(|(_, frames)| frames.len())
-        .map(|(_, frames)| frames)
-        .unwrap_or_default()
+
+    fn push(&mut self, line: &str) {
+        if !self.header_read {
+            self.header_read = true;
+            self.cols = Columns::new(line);
+            return;
+        }
+        let Some((pid, chain, frame)) = self.cols.as_ref().and_then(|c| c.row(line)) else {
+            return;
+        };
+        if pid != self.pid {
+            return;
+        }
+        let i = match self.chains.iter().position(|(c, _)| c == chain) {
+            Some(i) => i,
+            None => {
+                self.chains.push((chain.to_owned(), 0));
+                self.chains.len() - 1
+            }
+        };
+        self.chains[i].1 += 1;
+        self.pending.push((i, frame));
+    }
+
+    /// Los fotogramas sin pedir de la cadena principal: la que más fotogramas lleva desde el
+    /// principio (en un empate, la primera vista). Los de las otras cadenas se descartan.
+    fn take(&mut self) -> Vec<FrameSample> {
+        // `max_by_key` se queda con el último empate; `rev` hace que gane la primera cadena vista.
+        let main = self
+            .chains
+            .iter()
+            .enumerate()
+            .rev()
+            .max_by_key(|(_, (_, n))| *n)
+            .map(|(i, _)| i);
+        std::mem::take(&mut self.pending)
+            .into_iter()
+            .filter(|(i, _)| Some(*i) == main)
+            .map(|(_, f)| f)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -273,6 +341,36 @@ mod tests {
     fn without_the_expected_columns_there_is_nothing() {
         assert!(parse("", 1).is_empty());
         assert!(parse("Application,ProcessID\ncs2.exe,1", 1).is_empty());
+    }
+
+    #[test]
+    fn the_stream_hands_out_each_frame_once_and_only_from_the_main_chain() {
+        let mut stream = Stream::new(42);
+        assert!(stream.take().is_empty());
+        stream.push(HEADER);
+        stream.push(&row("cs2.exe", 42, "0x1", "7.0"));
+        stream.push(&row("cs2.exe", 42, "0x2", "16.6"));
+        stream.push(&row("other.exe", 7, "0x1", "1.0"));
+        stream.push(&row("cs2.exe", 42, "0x1", "7.2"));
+        assert_eq!(frametimes(&stream.take()), vec![7.0, 7.2]);
+        assert!(stream.take().is_empty());
+        // La cadena principal cuenta desde el principio: 0x2 empata con 0x1 (3 y 3) y no le
+        // quita el sitio hasta que la supera.
+        for _ in 0..2 {
+            stream.push(&row("cs2.exe", 42, "0x2", "16.6"));
+        }
+        stream.push(&row("cs2.exe", 42, "0x1", "7.1"));
+        assert_eq!(frametimes(&stream.take()), vec![7.1]);
+        stream.push(&row("cs2.exe", 42, "0x2", "16.0"));
+        assert_eq!(frametimes(&stream.take()), vec![16.0]);
+    }
+
+    #[test]
+    fn a_stream_without_the_expected_columns_gives_nothing() {
+        let mut stream = Stream::new(1);
+        stream.push("Application,ProcessID");
+        stream.push("cs2.exe,1");
+        assert!(stream.take().is_empty());
     }
 
     #[test]
