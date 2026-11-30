@@ -117,7 +117,7 @@ enum Command {
     /// Procesos congelados por otro programa: todos sus hilos suspendidos y no los congeló
     /// FrameRush (p. ej. un script «Turbo» que se cerró sin reanudarlos). Con `--resume` los
     /// reanuda. En Linux y macOS son los parados por una señal (estado `T` o `SSTOP`) y
-    /// `--resume` aún no está.
+    /// `--resume` les manda `SIGCONT`.
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     Frozen {
         /// Reanudarlos.
