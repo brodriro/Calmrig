@@ -297,6 +297,14 @@ pub fn plan(
             {
                 action = Action::LowerPriority;
             }
+            // Las apps empaquetadas (UWP/MSIX) las suspende Windows por su cuenta; congelarlas
+            // por fuera puede romperlas. Bajarles la prioridad sí vale. Cerrarlas (Kill, solo en
+            // Extremo) no es congelar y se mantiene.
+            if action == Action::Suspend
+                && matches!(&subject, Subject::Processes(ps) if ps.iter().any(|p| p.packaged))
+            {
+                action = Action::LowerPriority;
+            }
 
             // P12: un proceso de otro usuario o de SYSTEM pide admin aunque la regla no.
             let requires_admin = rule.requires_admin()
@@ -758,6 +766,64 @@ mod tests {
         };
         let p = plan(Level::Extremo, &snap, &rules, &device, &opts);
         assert_eq!(p.items[0].action, Action::LowerPriority);
+    }
+
+    /// Una app empaquetada (UWP/MSIX) no se congela: la fila baja la prioridad. Cerrarla en
+    /// Extremo sí se propone, y un proceso sin paquete se sigue congelando.
+    #[test]
+    fn packaged_apps_are_never_frozen() {
+        let device = samples::hybrid_laptop();
+        let mut store = proc(1, "WhatsApp.exe");
+        store.packaged = true;
+        let snap = Snapshot {
+            processes: vec![store, proc(2, "slack.exe")],
+            ..Snapshot::default()
+        };
+        let opts = PlanOptions {
+            elevated: true,
+            ..PlanOptions::default()
+        };
+        let rules = vec![
+            rule(
+                "whatsapp",
+                &["WhatsApp"],
+                Action::Suspend,
+                Level::Normal,
+                Risk::Low,
+            ),
+            rule(
+                "slack",
+                &["slack"],
+                Action::Suspend,
+                Level::Normal,
+                Risk::Low,
+            ),
+            rule(
+                "whatsapp-kill",
+                &["WhatsApp"],
+                Action::Kill,
+                Level::Normal,
+                Risk::Low,
+            ),
+        ];
+        let action = |level, id: &str| {
+            plan(level, &snap, &rules, &device, &opts)
+                .items
+                .into_iter()
+                .find(|i| i.rule_id == id)
+                .map(|i| i.action)
+        };
+        assert_eq!(
+            action(Level::Normal, "whatsapp"),
+            Some(Action::LowerPriority)
+        );
+        assert_eq!(action(Level::Normal, "slack"), Some(Action::Suspend));
+        // Fuera de Extremo, el kill pasa a congelar, y eso tampoco vale.
+        assert_eq!(
+            action(Level::Agresivo, "whatsapp-kill"),
+            Some(Action::LowerPriority)
+        );
+        assert_eq!(action(Level::Extremo, "whatsapp-kill"), Some(Action::Kill));
     }
 
     #[test]
