@@ -455,6 +455,16 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
                                 LOWERED_PRIORITY,
                                 &mut report,
                             )?,
+                            Action::Suspend if p.packaged => {
+                                // El plan ya no lo propone; una fila que pasó de kill a
+                                // congelar en la app (o un plan viejo) podría traerlo.
+                                let c = Change::Suspend { target: t.clone() };
+                                let why = self.skip(
+                                    "app empaquetada (UWP/MSIX): Windows gestiona su suspensión",
+                                    "packaged app (UWP/MSIX): Windows manages its suspension",
+                                );
+                                self.note(&mut report, describe(&c, self.lang), why);
+                            }
                             Action::Suspend => {
                                 let c = Change::Suspend { target: t.clone() };
                                 self.run(&mut journal, batch, c, &mut report)?
@@ -2346,6 +2356,34 @@ mod tests {
             .apply(&boost(&game, Priority::Realtime, true))
             .unwrap();
         assert_eq!(m.priority(&game).unwrap(), Priority::Realtime);
+    }
+
+    /// Congelar una app empaquetada (UWP/MSIX) se omite con su motivo, aunque llegue en la
+    /// petición; las demás de la fila sí se congelan.
+    #[test]
+    fn packaged_apps_are_skipped_when_asked_to_freeze() {
+        let m = MockPlatform::new(4);
+        let store = m.spawn(1, "WhatsApp.exe", "/WhatsApp", 1);
+        let plain = m.spawn(2, "slack.exe", "/slack", 1);
+        m.set_packaged(&store, true);
+        let items = [item(Action::Suspend, procs(&m, &[&store, &plain]))];
+        let store_db = MemoryStore::default();
+        let report = Engine::new(&m, &store_db)
+            .with_lang(Lang::En)
+            .apply(&request(&items))
+            .unwrap();
+        assert!(!m.is_suspended(&store).unwrap());
+        assert!(m.is_suspended(&plain).unwrap());
+        assert_eq!(report.lines.len(), 2, "{report:?}");
+        assert_eq!(
+            report.lines[0].outcome,
+            Outcome::Skipped("packaged app (UWP/MSIX): Windows manages its suspension".into())
+        );
+        assert_eq!(report.lines[1].outcome, Outcome::Done);
+        // No deja nada que revertir para la app empaquetada.
+        let undo = Engine::new(&m, &store_db).revert_all().unwrap();
+        assert_eq!(undo.lines.len(), 1, "{undo:?}");
+        assert!(!m.is_suspended(&plain).unwrap(), "{undo:?}");
     }
 
     #[test]
