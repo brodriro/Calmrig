@@ -42,6 +42,110 @@ impl LinuxPlatform {
         let frames = self.capture_frames(target, seconds)?;
         Ok(frames.iter().map(|f| f.frametime_ms).collect())
     }
+
+    /// Sigue el log de MangoHud de `target` sin bloquear: cada [`LiveLog::take`] da las filas
+    /// completas añadidas desde la anterior. `NotFound` si no hay ningún log que seguir.
+    pub fn live_frames(&self, target: &Target) -> Result<LiveLog> {
+        revalidate(target)?;
+        let folders = log_folders(target.pid);
+        let log = newest_log(&folders).ok_or_else(|| not_logging(&folders, None))?;
+        let os = |e: std::io::Error| PlatformError::Os(format!("{}: {e}", log.display()));
+        let mut file = File::open(&log).map_err(os)?;
+        let (header, header_len) = read_header(&mut file).map_err(os)?;
+        let len = file.metadata().map_err(os)?.len();
+        Ok(LiveLog {
+            target: target.clone(),
+            folders,
+            log,
+            header,
+            // Lo ya escrito no es de esta ventana; una fila a medio escribir se salta.
+            offset: len.max(header_len),
+            skip_partial: len > header_len,
+        })
+    }
+}
+
+/// Un log de MangoHud que se lee por trozos mientras el juego lo escribe.
+#[derive(Debug)]
+pub struct LiveLog {
+    target: Target,
+    folders: Vec<PathBuf>,
+    log: PathBuf,
+    /// Las líneas del principio hasta la cabecera de columnas (con `frametime`).
+    header: String,
+    /// Hasta dónde se leyó.
+    offset: u64,
+    /// Al abrir a mitad de una fila: lo que hay hasta su salto de línea no cuenta.
+    skip_partial: bool,
+}
+
+impl LiveLog {
+    /// Fotogramas de las filas completas añadidas desde la última llamada; `Ok(None)` si el juego
+    /// ya no es el mismo proceso (se cerró).
+    pub fn take(&mut self) -> Result<Option<Vec<FrameSample>>> {
+        if target_of(self.target.pid).as_ref() != Some(&self.target) {
+            return Ok(None);
+        }
+        let os = |e: std::io::Error| PlatformError::Os(format!("{}: {e}", self.log.display()));
+        let mut file = File::open(&self.log).map_err(os)?;
+        let len = file.metadata().map_err(os)?.len();
+        if len < self.offset {
+            // El archivo se truncó o se reemplazó: se sigue desde su final.
+            self.offset = len;
+            self.skip_partial = true;
+            return Ok(Some(Vec::new()));
+        }
+        file.seek(SeekFrom::Start(self.offset)).map_err(os)?;
+        let mut tail = Vec::new();
+        file.read_to_end(&mut tail).map_err(os)?;
+        let mut start = 0;
+        if self.skip_partial {
+            let Some(i) = tail.iter().position(|b| *b == b'\n') else {
+                return Ok(Some(Vec::new()));
+            };
+            start = i + 1;
+            self.skip_partial = false;
+        }
+        // Solo filas completas: la última, si no acaba en salto de línea, queda para la próxima.
+        let end = tail[start..]
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(start, |i| start + i + 1);
+        self.offset += end as u64;
+        if end == start {
+            return Ok(Some(Vec::new()));
+        }
+        let mut text = self.header.clone();
+        text.push_str(&String::from_utf8_lossy(&tail[start..end]));
+        Ok(Some(parse_log(&text)?.frames))
+    }
+
+    /// El error de «MangoHud no está registrando» para este log (no crece).
+    pub fn not_logging(&self) -> PlatformError {
+        not_logging(&self.folders, Some(&self.log))
+    }
+}
+
+/// Las líneas del principio de un log hasta la cabecera de columnas (la que tiene `frametime`)
+/// y cuántos bytes ocupan.
+fn read_header(file: &mut File) -> std::io::Result<(String, u64)> {
+    let mut head = String::new();
+    let mut head_len = 0u64;
+    let mut reader = BufReader::new(file);
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 {
+            break;
+        }
+        head_len += n as u64;
+        let found = line.trim_end().split(',').any(|f| f.trim() == "frametime");
+        head.push_str(&line);
+        if found {
+            break;
+        }
+    }
+    Ok((head, head_len))
 }
 
 fn capture(target: &Target, seconds: u32) -> Result<Vec<FrameSample>> {
@@ -152,23 +256,7 @@ fn read_since(log: &Path, start: u64) -> Result<Log> {
     let os = |e: std::io::Error| PlatformError::Os(format!("{}: {e}", log.display()));
     let mut file = File::open(log).map_err(os)?;
     // La cabecera: las líneas hasta la que tiene `frametime` (unas pocas al principio).
-    let mut head = String::new();
-    let mut head_len = 0u64;
-    let mut reader = BufReader::new(&mut file);
-    loop {
-        let mut line = String::new();
-        let n = reader.read_line(&mut line).map_err(os)?;
-        if n == 0 {
-            break;
-        }
-        head_len += n as u64;
-        let found = line.trim_end().split(',').any(|f| f.trim() == "frametime");
-        head.push_str(&line);
-        if found {
-            break;
-        }
-    }
-    drop(reader);
+    let (mut head, head_len) = read_header(&mut file).map_err(os)?;
     if start <= head_len {
         // El registro empezó durante la captura: vale todo el archivo.
         let mut text = String::new();
@@ -230,6 +318,46 @@ mod tests {
         // Si se empezó antes de la cabecera, cuenta todo.
         assert_eq!(read_since(&path, 3).unwrap().frames.len(), 3);
         assert_eq!(newest_log(std::slice::from_ref(&dir)), Some(path));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_live_log_gives_only_complete_new_rows() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("framerush-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("game.csv");
+        let header = "fps,frametime,elapsed\n";
+        std::fs::write(&path, format!("{header}100,10,1\n50,2")).unwrap();
+        let me = target_of(std::process::id()).unwrap();
+        let mut file = File::open(&path).unwrap();
+        let (head, head_len) = read_header(&mut file).unwrap();
+        assert_eq!(head, header);
+        let len = file.metadata().unwrap().len();
+        let mut live = LiveLog {
+            target: me,
+            folders: vec![dir.clone()],
+            log: path.clone(),
+            header: head,
+            offset: len.max(head_len),
+            skip_partial: len > head_len,
+        };
+        // Lo que había al abrir no cuenta, y la fila a medio escribir tampoco.
+        assert_eq!(live.take().unwrap(), Some(vec![]));
+        let mut append = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        append.write_all(b"0,20,2\n40,25,3\n80,1").unwrap();
+        assert_eq!(
+            live.take().unwrap(),
+            Some(vec![FrameSample::frametime(25.0)])
+        );
+        append.write_all(b"2.5,4\n").unwrap();
+        assert_eq!(
+            live.take().unwrap(),
+            Some(vec![FrameSample::frametime(12.5)])
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

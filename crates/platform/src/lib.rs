@@ -34,8 +34,8 @@ pub use hardware::HardwareChange;
 pub use lang::Lang;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    HardwareWatch, Helper, LinuxPlatform, downloads_dir, serve_helper, steam_launch, steam_root,
-    steam_running_app, watch_hardware,
+    HardwareWatch, Helper, LinuxPlatform, LiveLog, downloads_dir, serve_helper, steam_launch,
+    steam_root, steam_running_app, watch_hardware,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{HardwareWatch, MacosPlatform, downloads_dir, watch_hardware};
