@@ -127,8 +127,8 @@ enum Command {
     Steam,
     /// Mide los FPS de un juego con PresentMon (It3.1): FPS medio, 1 % low y frametime. Sin
     /// admin ni el grupo «Performance Log Users», abre el helper elevado (UAC). No toca el
-    /// sistema.
-    #[cfg(windows)]
+    /// sistema. En Linux lee el log CSV que MangoHud ya está escribiendo.
+    #[cfg(any(windows, target_os = "linux"))]
     Fps {
         /// PID o nombre del exe del juego.
         #[arg(long)]
@@ -341,7 +341,7 @@ fn run_command(command: Command) -> Result<()> {
             Some(PowerCommand::Set { id, yes }) => power_set(&id, yes),
         },
         Command::Steam => steam(),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Command::Fps { game, seconds } => fps(&game, seconds),
         #[cfg(windows)]
         Command::Bench(args) => bench::bench(&args),
@@ -378,35 +378,16 @@ fn system_path(remove: bool) -> Result<()> {
     Ok(())
 }
 
-/// `framerush fps`: mide el juego con PresentMon; si la sesión ETW da acceso denegado, repite la
-/// medición en el helper elevado.
-#[cfg(windows)]
+/// `framerush fps`: mide el juego (PresentMon en Windows, el log de MangoHud en Linux) y muestra
+/// las métricas.
+#[cfg(any(windows, target_os = "linux"))]
 fn fps(query: &str, seconds: u32) -> Result<()> {
-    use framerush_platform::{PlatformError, WindowsPlatform};
-
     let processes = scan_processes().context("no se pudo listar los procesos")?;
     let game = find_game(&processes, query)?;
-    let platform = WindowsPlatform::new();
-    if !platform.frame_capture_available() {
-        bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
-    }
-    println!(
-        "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
-        game.name, game.target.pid
-    );
-    let frames = match platform.capture_frames(&game.target, seconds) {
-        Err(PlatformError::AccessDenied(_)) => {
-            println!("PresentMon pide admin: se abre el helper elevado (UAC) y se mide otra vez.");
-            let helper = framerush_platform::Helper::launch(&helper_exe()?)
-                .context("no se pudo abrir el helper")?;
-            WindowsPlatform::with_helper(helper).capture_frames(&game.target, seconds)
-        }
-        other => other,
-    }
-    .context("la medición falló")?;
+    let (frames, source) = capture_frames(&game, seconds)?;
     let Some(stats) = framerush_core::sample_stats(&frames) else {
         bail!(
-            "PresentMon no registró ningún fotograma de {} en {seconds} s",
+            "{source} no registró ningún fotograma de {} en {seconds} s",
             game.name
         );
     };
@@ -446,8 +427,54 @@ fn fps(query: &str, seconds: u32) -> Result<()> {
     Ok(())
 }
 
-/// Sugerencia de `fps-cap` tras `framerush fps`: es una hipótesis y no se aplica sola.
+/// Fotogramas del juego con PresentMon; si la sesión ETW da acceso denegado, repite la medición
+/// en el helper elevado.
 #[cfg(windows)]
+fn capture_frames(
+    game: &ProcessInfo,
+    seconds: u32,
+) -> Result<(Vec<framerush_platform::FrameSample>, &'static str)> {
+    use framerush_platform::{PlatformError, WindowsPlatform};
+
+    let platform = WindowsPlatform::new();
+    if !platform.frame_capture_available() {
+        bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
+    }
+    println!(
+        "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
+        game.name, game.target.pid
+    );
+    let frames = match platform.capture_frames(&game.target, seconds) {
+        Err(PlatformError::AccessDenied(_)) => {
+            println!("PresentMon pide admin: se abre el helper elevado (UAC) y se mide otra vez.");
+            let helper = framerush_platform::Helper::launch(&helper_exe()?)
+                .context("no se pudo abrir el helper")?;
+            WindowsPlatform::with_helper(helper).capture_frames(&game.target, seconds)
+        }
+        other => other,
+    }
+    .context("la medición falló")?;
+    Ok((frames, "PresentMon"))
+}
+
+/// Fotogramas del juego según el log que MangoHud ya está escribiendo.
+#[cfg(target_os = "linux")]
+fn capture_frames(
+    game: &ProcessInfo,
+    seconds: u32,
+) -> Result<(Vec<framerush_platform::FrameSample>, &'static str)> {
+    println!(
+        "Midiendo {} (PID {}) durante {seconds} s con el log de MangoHud…",
+        game.name, game.target.pid
+    );
+    let frames = framerush_platform::LinuxPlatform::new()
+        .capture_frames(&game.target, seconds)
+        .context("la medición falló")?;
+    Ok((frames, "MangoHud"))
+}
+
+/// Sugerencia de `fps-cap` tras `framerush fps`: es una hipótesis y no se aplica sola.
+#[cfg(any(windows, target_os = "linux"))]
 fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core::NoFpsCap>) {
     use framerush_core::{CapBasis, NoFpsCap};
 
