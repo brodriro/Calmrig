@@ -323,8 +323,8 @@ pub fn build(sensors: SensorInfo, phase: &dyn Fn(&'static str), lang: Lang) -> R
         available.push("power-plan");
     }
     if caps.custom_power_plan {
-        // `cstates-off` va dentro del plan propio.
-        available.extend(["custom-power-plan", "cstates-off"]);
+        // `cstates-off` y `cpu-boost-off` van dentro del plan propio.
+        available.extend(["custom-power-plan", "cstates-off", "cpu-boost-off"]);
     }
     if caps.refresh_rate && !defaults::refresh_rate_max(Level::Extremo, &device).is_empty() {
         available.push("refresh-rate-max");

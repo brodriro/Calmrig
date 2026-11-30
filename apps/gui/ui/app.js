@@ -46,7 +46,7 @@
   const PROT_WHY = { os_critical: t('prot-os-critical'), compositor: t('prot-compositor'), audio: t('prot-audio'), gpu_driver: t('prot-gpu-driver'), anti_cheat: t('prot-anti-cheat'), self_app: 'FrameRush' };
   /* Ajustes con backend: se ocultan si el snapshot no los trae en `available` (P15). */
   const BACKEND_IDS = ['game-dvr-off', 'windows-game-mode', 'notifications-off', 'visual-effects-performance', 'uwp-background-off',
-    'scheduler-foreground-boost', 'power-throttling-off', 'mmcss-games', 'defender-exclusions', 'hags', 'vbs-hvci-off', 'cstates-off',
+    'scheduler-foreground-boost', 'power-throttling-off', 'mmcss-games', 'defender-exclusions', 'hags', 'vbs-hvci-off', 'cstates-off', 'cpu-boost-off',
     'memory-trim', 'standby-purge', 'custom-power-plan', 'refresh-rate-max', 'game-priority-persistent', 'fullscreen-optimizations-off',
     'gpu-preference', 'cpu-affinity', 'timer-resolution', 'linux-gamemode'];
   const NO_GAME = { name: t('no-game'), exe: '', appid: '', pids: [] };
@@ -216,8 +216,8 @@
     });
     setText('.pwrCur', o.current == null ? t('power-current-unknown') : o.plans[o.current]);
     const custom = D.caps.windows && active('custom-power-plan');
-    /* cstates-off va dentro de «FrameRush Max»: sin ese plan no hay dónde ponerlo. */
-    DS('cstates-off').forEach(x => { x.disabled = !custom; });
+    /* cstates-off y cpu-boost-off van dentro de «FrameRush Max»: sin ese plan no hay dónde ponerlos. */
+    ['cstates-off', 'cpu-boost-off'].forEach(id => DS(id).forEach(x => { x.disabled = !custom; }));
     $$('.cstNote').forEach(e => { e.hidden = custom; });
     const what = custom ? t('power-will-custom', { base: o.plans[S.plan] ?? t('power-current-plan') })
       : S.plan == null || S.plan === o.current ? t('power-no-change') : t('power-will-switch', { plan: o.plans[S.plan] });
