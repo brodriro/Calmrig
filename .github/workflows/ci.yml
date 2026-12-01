@@ -37,8 +37,7 @@ jobs:
             set +e
             grep -E "panicked at|^test .* FAILED|^---- .* stdout ----|^error" test.log | head -n 30 |
               while IFS= read -r line; do echo "::error::$line"; done
-            grep -E -A 6 "panicked at" test.log | head -n 40 | tr '
-' ' ' | sed 's/^/::error title=detalle::/'
+            grep -E -A 6 "panicked at" test.log | head -n 40 | tr '\n' ' ' | sed 's/^/::error title=detalle::/'
             echo
             exit 1
           }
