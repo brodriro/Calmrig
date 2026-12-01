@@ -183,11 +183,20 @@ impl Helper {
     /// devuelve `AccessDenied`.
     pub fn launch(exe: &Path) -> Result<Helper> {
         let pipe = pipe_name();
-        let args = format!(
+        let mut args = format!(
             "--pipe {pipe} --parent {} --sid {}",
             std::process::id(),
             current_user_sid()?
         );
+        // La carpeta de datos del usuario, para que el helper lea el mismo paquete de reglas
+        // firmado (con otra cuenta de admin en el UAC, la suya sería otra). Sin comillas dentro
+        // ni `\` al final, que romperían el entrecomillado; si no, el helper usa la suya.
+        if let Some(dir) = crate::data_dir()
+            .map(|d| d.to_string_lossy().trim_end_matches(['\\', '/']).to_owned())
+            .filter(|d| !d.is_empty() && !d.contains('"'))
+        {
+            args.push_str(&format!(" --data-dir \"{dir}\""));
+        }
         let process = run_elevated(exe, &args)?;
         // SAFETY: `process` es un handle de proceso abierto.
         let pid = unsafe { GetProcessId(process.as_raw_handle()) };

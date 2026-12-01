@@ -24,7 +24,15 @@ struct Args {
     #[cfg(windows)]
     #[arg(long)]
     sid: String,
+    /// Carpeta de datos del usuario, para leer su paquete de reglas firmado (PLAN.md It4.2). Sin
+    /// una firma válida no amplía nada, así que no hace falta fiarse de quien la pasa.
+    #[arg(long)]
+    data_dir: Option<std::path::PathBuf>,
 }
+
+/// La carpeta de datos del usuario (`--data-dir`) o, si no se pasó, la del propio helper.
+#[cfg(any(windows, target_os = "linux"))]
+static DATA_DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
 
 /// Lo protegido no se toca ni elevado: misma lista que el plan (nombre o ruta del exe).
 #[cfg(any(windows, target_os = "linux"))]
@@ -44,7 +52,8 @@ const OS: framerush_platform::Os = framerush_platform::Os::Linux;
 /// datos del usuario no puede ampliar la lista.
 #[cfg(any(windows, target_os = "linux"))]
 fn may_stop_service(name: &str) -> bool {
-    framerush_rules::installed(framerush_platform::data_dir().as_deref()).is_ok_and(|(rules, _)| {
+    let dir = DATA_DIR.get_or_init(framerush_platform::data_dir);
+    framerush_rules::installed(dir.as_deref()).is_ok_and(|(rules, _)| {
         rules
             .iter()
             .any(|r| r.action == framerush_core::Action::StopService && r.matches_service(OS, name))
@@ -54,6 +63,7 @@ fn may_stop_service(name: &str) -> bool {
 #[cfg(target_os = "linux")]
 fn main() -> Result<()> {
     let args = Args::parse();
+    let _ = DATA_DIR.set(args.data_dir.clone().or_else(framerush_platform::data_dir));
     framerush_platform::serve_helper(&args.socket, args.parent, may_touch, may_stop_service)?;
     Ok(())
 }
@@ -61,6 +71,7 @@ fn main() -> Result<()> {
 #[cfg(windows)]
 fn main() -> Result<()> {
     let args = Args::parse();
+    let _ = DATA_DIR.set(args.data_dir.clone().or_else(framerush_platform::data_dir));
     framerush_platform::serve_helper(
         &args.pipe,
         args.parent,

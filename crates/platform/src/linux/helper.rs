@@ -187,12 +187,19 @@ impl Helper {
         listener
             .set_nonblocking(true)
             .map_err(|e| io_error("socket del helper", e))?;
-        let mut child = Command::new("pkexec")
+        let mut command = Command::new("pkexec");
+        command
             .arg(exe)
             .arg("--socket")
             .arg(path)
             .arg("--parent")
-            .arg(std::process::id().to_string())
+            .arg(std::process::id().to_string());
+        // El helper corre como root, con otra carpeta de datos: se le pasa la del usuario para
+        // que lea el mismo paquete de reglas firmado.
+        if let Some(dir) = crate::data_dir() {
+            command.arg("--data-dir").arg(dir);
+        }
+        let mut child = command
             .stdin(Stdio::null())
             .spawn()
             .map_err(|e| match e.kind() {
