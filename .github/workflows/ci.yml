@@ -28,7 +28,20 @@ jobs:
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo test --workspace --all-features --locked
+      # Si falla, las líneas del fallo van también a las anotaciones del job, que se ven sin
+      # iniciar sesión (el log completo no).
+      - name: cargo test
+        shell: bash
+        run: |
+          cargo test --workspace --all-features --locked 2>&1 | tee test.log || {
+            set +e
+            grep -E "panicked at|^test .* FAILED|^---- .* stdout ----|^error" test.log | head -n 30 |
+              while IFS= read -r line; do echo "::error::$line"; done
+            grep -E -A 6 "panicked at" test.log | head -n 40 | tr '
+' ' ' | sed 's/^/::error title=detalle::/'
+            echo
+            exit 1
+          }
 
   # .deb y AppImage de Linux, sin publicarlos. Ubuntu 22.04: el sistema base más antiguo con
   # WebKitGTK 4.1 (v2.tauri.app/distribute/debian/); paquetes de v2.tauri.app/distribute/pipelines/github/.
