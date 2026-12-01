@@ -159,10 +159,10 @@ pub fn validate(rules: &[Rule]) -> Result<(), RulesError> {
         if (r.action == Action::StopService) != (r.category == Category::Service) {
             bad("stop_service y la categoría service van siempre juntos");
         }
-        if r.action != Action::StopService {
-            for n in r.matches.all().filter(|n| is_protected(n)) {
-                bad(&format!("{n} está en la lista de protegidos"));
-            }
+        // También en `stop_service`: los servicios de los anticheats (`BEService`, `vgc`…) y las
+        // unidades `systemd-*` llevan el nombre de su proceso protegido.
+        for n in r.matches.all().filter(|n| is_protected(n)) {
+            bad(&format!("{n} está en la lista de protegidos"));
         }
     }
     if problems.is_empty() {
@@ -323,6 +323,35 @@ description = "Indexador de búsqueda."
     fn unknown_fields_are_rejected() {
         let err = parse("x.toml", "[[rule]]\nid = \"a\"\nbogus = 1\n").unwrap_err();
         assert!(matches!(err, RulesError::Parse { .. }));
+    }
+
+    #[test]
+    fn a_service_rule_cannot_stop_a_protected_service() {
+        let mut rules = sample();
+        if let Some(r) = rules.iter_mut().find(|r| r.id == "wsearch") {
+            r.matches = parse(
+                "x.toml",
+                "[[rule]]
+id = \"x\"
+match = { windows = [\"BEService\"], linux = [\"systemd-resolved\"] }
+category = \"service\"
+action = \"stop_service\"
+min_level = \"agresivo\"
+risk = \"low\"
+description = \"x\"
+",
+            )
+            .unwrap()
+            .remove(0)
+            .matches;
+        }
+        assert_eq!(
+            problems(&rules),
+            [
+                "BEService está en la lista de protegidos",
+                "systemd-resolved está en la lista de protegidos",
+            ]
+        );
     }
 
     #[test]
