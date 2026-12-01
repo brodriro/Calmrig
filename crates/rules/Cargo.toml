@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 framerush-core.workspace = true
+minisign-verify.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true

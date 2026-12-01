@@ -1,4 +1,5 @@
-//! Base de reglas en TOML (embebida + override del usuario) y su validación (PLAN.md §3).
+//! Base de reglas en TOML (embebida + paquete firmado opcional + override del usuario) y su
+//! validación (PLAN.md §3, It4.2).
 //!
 //! Añadir procesos es un cambio de datos en `rules/*.toml`, no de código. Un archivo del
 //! usuario con el mismo `id` sustituye a la regla embebida, y un `id` nuevo se añade. El
@@ -9,6 +10,10 @@ use framerush_core::{Action, Category, Lang, Level, Recommendation, Risk, Rule, 
 use serde::Deserialize;
 use std::fmt;
 use std::path::{Path, PathBuf};
+
+mod pack;
+
+pub use pack::{PACK_DIR, PACK_FILE, PackError, PackStatus, installed};
 
 /// Archivos de `rules/` embebidos en el binario: `(nombre, contenido)`.
 const EMBEDDED: &[(&str, &str)] = &[
