@@ -5,6 +5,9 @@
 // Conversión pura de lo que dan las APIs de macOS; se prueba también en los otros SO.
 #[cfg(any(test, target_os = "macos"))]
 mod apple;
+// `framerush bench` solo existe en Windows.
+#[cfg(any(test, windows))]
+mod bench_mark;
 mod data;
 mod error;
 mod frame;
@@ -27,6 +30,8 @@ mod windows;
 #[cfg(any(test, target_os = "linux"))]
 mod xdg;
 
+#[cfg(windows)]
+pub use bench_mark::{BenchMark, bench_owner};
 pub use data::data_dir;
 pub use error::{PlatformError, Result};
 pub use frame::FrameSample;
