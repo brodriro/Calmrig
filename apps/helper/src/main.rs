@@ -39,10 +39,12 @@ const OS: framerush_platform::Os = framerush_platform::Os::Windows;
 #[cfg(target_os = "linux")]
 const OS: framerush_platform::Os = framerush_platform::Os::Linux;
 
-/// Servicios: solo los que detiene alguna regla en este SO (lista blanca, PLAN.md It2.1).
+/// Servicios: solo los que detiene alguna regla en este SO (lista blanca, PLAN.md It2.1). Las
+/// reglas son las embebidas más el paquete firmado (It4.2): sin una firma válida, la carpeta de
+/// datos del usuario no puede ampliar la lista.
 #[cfg(any(windows, target_os = "linux"))]
 fn may_stop_service(name: &str) -> bool {
-    framerush_rules::embedded().is_ok_and(|rules| {
+    framerush_rules::installed(framerush_platform::data_dir().as_deref()).is_ok_and(|(rules, _)| {
         rules
             .iter()
             .any(|r| r.action == framerush_core::Action::StopService && r.matches_service(OS, name))

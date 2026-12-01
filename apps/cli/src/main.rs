@@ -736,7 +736,7 @@ fn build_plan(
         bail!("sistema operativo no admitido");
     };
     let device = native_device(os);
-    let rules = framerush_rules::embedded().context("las reglas embebidas no son válidas")?;
+    let rules = installed_rules()?;
     let processes = scan_processes().context("no se pudo listar los procesos")?;
     let game = resolve_game(&processes, game)?;
     let (tweaks, admin_tweaks) = native_tweaks();
@@ -1430,7 +1430,7 @@ fn is_rule_of_this_os(id: &str) -> Result<bool> {
     let Some(os) = Os::current() else {
         return Ok(false);
     };
-    let rules = framerush_rules::embedded().context("las reglas embebidas no son válidas")?;
+    let rules = installed_rules()?;
     Ok(rules
         .iter()
         .any(|r| r.id == id && !r.matches.for_os(os).is_empty()))
@@ -2368,6 +2368,19 @@ fn native_memory() -> Vec<MemoryOp> {
         }
     }
     vec![]
+}
+
+/// Reglas embebidas más el paquete firmado de la carpeta de datos (PLAN.md It4.2). Si el
+/// paquete se ignora, se avisa y quedan las embebidas.
+fn installed_rules() -> Result<Vec<framerush_core::Rule>> {
+    let (rules, pack) = framerush_rules::installed(framerush_platform::data_dir().as_deref())
+        .context("las reglas embebidas no son válidas")?;
+    match pack {
+        framerush_rules::PackStatus::Absent => {}
+        framerush_rules::PackStatus::Loaded { .. } => tracing::info!("{pack}"),
+        framerush_rules::PackStatus::Ignored(_) => eprintln!("Aviso: {pack}."),
+    }
+    Ok(rules)
 }
 
 /// Carpeta de datos (PLAN.md It1.1): `FRAMERUSH_DATA_DIR` o la del SO
