@@ -1016,6 +1016,9 @@ fn game_affinity(
             plan.anticheats.join(", ")
         );
     }
+    if !native_affinity() {
+        bail!("este sistema no permite fijar la afinidad de un proceso");
+    }
     let cpus = if spec == "auto" {
         let cores = defaults::affinity_cpus(device).value;
         if cores.is_empty() {
@@ -2358,6 +2361,24 @@ fn native_services(
     _os: Os,
 ) -> Vec<(String, framerush_platform::ServiceState)> {
     vec![]
+}
+
+/// La plataforma nativa puede fijar la afinidad de un proceso (macOS no: `Capabilities`).
+fn native_affinity() -> bool {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        use framerush_platform::Capabilities;
+        Native::new().capabilities().affinity
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use framerush_platform::Capabilities;
+        framerush_platform::MacosPlatform::new()
+            .capabilities()
+            .affinity
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    false
 }
 
 /// Operaciones de memoria que admite la plataforma nativa.

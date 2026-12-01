@@ -105,7 +105,11 @@ fn affinity_needs_a_game_and_a_valid_list() {
             "auto con topología: {stdout}"
         );
     } else {
-        assert!(!ok, "sin topología no se inventa una (R8)");
+        // macOS no fija la afinidad (`Capabilities::affinity`): se rechaza siempre.
+        assert!(!ok, "sin afinidad en este SO: {stdout}");
+        let (ok, _) = framerush_in(&dir, &["plan", "--game", &pid, "--affinity", "0,2-3,2"]);
+        assert!(!ok, "sin afinidad en este SO");
+        return;
     }
     let (ok, stdout) = framerush_in(&dir, &["plan", "--game", &pid, "--affinity", "0,2-3,2"]);
     if stdout.contains("anticheat") {
