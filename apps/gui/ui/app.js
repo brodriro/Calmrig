@@ -244,7 +244,31 @@
   }
 
   /* ---------- Capacidades del SO y juego seleccionado ---------- */
+  /*
+   * hardware-profile (It5.7, decisión del usuario 2026-12-01): lo detectado más qué limitó en la
+   * última captura de «Medir» de este juego (`Bound::of`, la misma regla que el diagnóstico). No
+   * se adivina con núcleos, VRAM o resolución: sin medición, «desconocido».
+   */
+  const BOUND_KEY = 'framerush.bound.';
+  const boundKey = g => g && (g.appid || g.exe) ? BOUND_KEY + (g.appid || g.exe) : null;
+  function saveBound(g, r) {
+    const k = boundKey(g), st = r && r.stats; if (!k || !st) return;
+    try { localStorage.setItem(k, JSON.stringify({ bound: st.bound, cpu: st.avgCpuBusyMs, gpu: st.avgGpuBusyMs, at: Date.now() })); } catch (_) { /* sin almacenamiento: no se recuerda */ }
+  }
+  function renderHw() {
+    if (S.hw == null) return;
+    const k = boundKey(D.games[S.game]);
+    let m = null;
+    try { m = k && JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { m = null; }
+    const date = m && new Date(m.at).toLocaleDateString(I18N.lang);
+    const line = !m ? t('hw-bound-none')
+      : m.bound === 'cpu' || m.bound === 'gpu' ? t('hw-bound-' + m.bound, { date, cpu: m.cpu.toFixed(1), gpu: m.gpu.toFixed(1) })
+      : t('hw-bound-unknown', { date });
+    DS('hardware-profile').forEach(e => { e.innerHTML = `${S.hw}<br><span class="bn">${esc(line)}</span>`; });
+  }
+
   function caps() {
+    renderHw();
     const k = D.caps, g = game(), ac = !!antiCheat();
     const capOf = { win: k.windows, affinity: k.affinity, timer: k.timer, gpu: k.gpu };
     $$('[data-cap]').forEach(e => { e.hidden = !capOf[e.dataset.cap]; });
@@ -291,10 +315,9 @@
       const n = esc(x.name) + (x.vramBytes ? ` ${gb(x.vramBytes)}` : '');
       return x.preferred ? `<b>${n}</b>` : n;
     }).join(' + ');
-    DS('hardware-profile').forEach(e => {
-      e.innerHTML = [cpu ? `<b>${esc(cpu.model)}</b> · ${cores}` : `CPU: ${t('unavailable')}`, gpus || `GPU: ${t('unavailable')}`, d.manufacturer ? esc(d.manufacturer) : '']
-        .filter(Boolean).join(' · ');
-    });
+    S.hw = [cpu ? `<b>${esc(cpu.model)}</b> · ${cores}` : `CPU: ${t('unavailable')}`, gpus || `GPU: ${t('unavailable')}`, d.manufacturer ? esc(d.manufacturer) : '']
+      .filter(Boolean).join(' · ');
+    renderHw();
 
     /* gpu-preference: la GPU que elige core (más VRAM dedicada) o dejarlo al sistema */
     DS('gpu-preference').forEach(sel => {
@@ -550,7 +573,7 @@
           if (side === 'b' && !await apply()) throw new Error(t('perf-not-applied'));
           const label = t('perf-side-' + side, { round, rounds });
           const r = await perfCapture(g, s, label, 2 * round + (side === 'b' ? 1 : 0), steps);
-          S.perf[side].push(r); S.perf.last = r;
+          S.perf[side].push(r); S.perf.last = r; saveBound(g, r); renderHw();
           await perfSummarize();
           renderPerf();
         }
