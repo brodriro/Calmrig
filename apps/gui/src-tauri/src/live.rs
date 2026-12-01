@@ -7,6 +7,10 @@
 //!   cierra su sesión y pierde los fotogramas de entre medias.
 //! - «Medir» la pausa ([`LiveFps::pause`]) mientras captura, para no tener dos sesiones de
 //!   PresentMon sobre el mismo juego (los nombres de sesión ya son distintos).
+//! - `framerush bench` también: mientras su aviso de la carpeta de datos
+//!   (`framerush_platform::BenchMark`) exista y su proceso siga vivo, el contador está en pausa
+//!   (`measuring`). Si no, la sesión continua cargaría la CPU solo en las capturas de `bench`
+//!   que coincidieran con ella y sesgaría el A/B.
 //! - Sin admin ni el grupo «Performance Log Users», PresentMon falla con «access denied»: sin
 //!   helper abierto el contador se queda en «No disponible» con su motivo y no se reintenta ni
 //!   se pide elevar; al abrir el helper (botón de administrador) la sesión sigue en él.
@@ -200,7 +204,7 @@ mod imp {
         let Ok(mut session) = shared.session.lock() else {
             return FpsEvent::reason("no-game");
         };
-        if shared.paused.load(Ordering::SeqCst) > 0 {
+        if shared.paused.load(Ordering::SeqCst) > 0 || bench_running() {
             session.take();
             return FpsEvent::reason("measuring");
         }
@@ -259,6 +263,14 @@ mod imp {
         };
         idle.last = Some(event.clone());
         event
+    }
+
+    /// `framerush bench` está midiendo: su aviso existe y su proceso sigue vivo. Si `bench` murió
+    /// sin borrarlo, o no se puede comprobar, no cuenta (la GUI no se queda en pausa).
+    fn bench_running() -> bool {
+        framerush_platform::data_dir()
+            .and_then(|dir| framerush_platform::bench_owner(&dir))
+            .is_some_and(|bench| matches!(WindowsPlatform::new().is_same_process(&bench), Ok(true)))
     }
 
     /// Los FPS de la última ventana de la sesión y si sigue abierta.
