@@ -442,6 +442,8 @@ fn capture_frames(
     if !platform.frame_capture_available() {
         bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
     }
+    // Como en `bench`: la GUI pausa su contador en vivo para no medir con dos PresentMon.
+    let _mark = mark_measuring();
     println!(
         "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
         game.name, game.target.pid
@@ -2368,6 +2370,26 @@ fn native_memory() -> Vec<MemoryOp> {
         }
     }
     vec![]
+}
+
+/// Avisa en la carpeta de datos de que esta CLI mide ([`framerush_platform::BenchMark`]): la
+/// GUI pausa su contador de FPS en vivo mientras dure. `None` si no se pudo; la medición sigue.
+#[cfg(windows)]
+fn mark_measuring() -> Option<framerush_platform::BenchMark> {
+    let mark = scan_processes()
+        .context("no se pudo listar los procesos")
+        .and_then(|ps| {
+            let me = ps
+                .into_iter()
+                .find(|p| p.target.pid == std::process::id())
+                .context("este proceso no aparece en la lista")?;
+            let dir = data_dir()?;
+            Ok(framerush_platform::BenchMark::create(&dir, &me.target)?)
+        });
+    mark.inspect_err(|e| {
+        tracing::warn!(error = %format!("{e:#}"), "no se pudo avisar a la GUI de que se mide");
+    })
+    .ok()
 }
 
 /// Reglas embebidas más el paquete firmado de la carpeta de datos (PLAN.md It4.2). Si el

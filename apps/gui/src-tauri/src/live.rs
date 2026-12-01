@@ -7,7 +7,7 @@
 //!   cierra su sesión y pierde los fotogramas de entre medias.
 //! - «Medir» la pausa ([`LiveFps::pause`]) mientras captura, para no tener dos sesiones de
 //!   PresentMon sobre el mismo juego (los nombres de sesión ya son distintos).
-//! - `framerush bench` también: mientras su aviso de la carpeta de datos
+//! - `framerush bench` y `framerush fps` también: mientras su aviso de la carpeta de datos
 //!   (`framerush_platform::BenchMark`) exista y su proceso siga vivo, el contador está en pausa
 //!   (`measuring`). Si no, la sesión continua cargaría la CPU solo en las capturas de `bench`
 //!   que coincidieran con ella y sesgaría el A/B.

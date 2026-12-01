@@ -14,8 +14,8 @@
 //! equipo y se muestra el resumen de lo capturado hasta entonces.
 
 use super::{
-    ApplyArgs, Native, Op, apply_with, data_dir, find_game, helper_exe, needs_helper, print_report,
-    run_on, store,
+    ApplyArgs, Native, Op, apply_with, find_game, helper_exe, mark_measuring, needs_helper,
+    print_report, run_on, store,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use clap::Args;
@@ -24,8 +24,8 @@ use framerush_core::{
     compare_lower, game_running,
 };
 use framerush_platform::{
-    BenchMark, FrameSample, GlobalHotkey, Helper, PlatformError, ProcessControl, ProcessInfo,
-    Target, beep, scan_processes,
+    FrameSample, GlobalHotkey, Helper, PlatformError, ProcessControl, ProcessInfo, Target, beep,
+    scan_processes,
 };
 use framerush_sensors::{Kind, Reading, Sensor, SensorProvider};
 use std::sync::Arc;
@@ -492,7 +492,7 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
     );
     // Mientras exista, la GUI pausa su contador de FPS en vivo: si no, su sesión de PresentMon
     // cargaría la CPU solo en algunas capturas. Si no se puede escribir, la prueba sigue.
-    let _mark = mark_measuring(&processes);
+    let _mark = mark_measuring();
     let stop = Stop::on_ctrl_c()?;
     let trigger = args.hotkey.map(Trigger::new).transpose()?;
     if let Some(key) = args.hotkey {
@@ -529,18 +529,6 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
     let restored = session.run(Op::Revert).map(|r| print_report(&r));
     print_summary(&captures, &b);
     outcome(result, restored)
-}
-
-/// Avisa en la carpeta de datos de que esta prueba mide ([`BenchMark`]); `None` si no se pudo.
-fn mark_measuring(processes: &[ProcessInfo]) -> Option<BenchMark> {
-    let me = processes
-        .iter()
-        .find(|p| p.target.pid == std::process::id())?;
-    let mark = data_dir().and_then(|dir| BenchMark::create(&dir, &me.target).map_err(Into::into));
-    mark.inspect_err(|e| {
-        tracing::warn!(error = %format!("{e:#}"), "bench: no se pudo avisar a la GUI de que mide");
-    })
-    .ok()
 }
 
 /// El juego ya no es el proceso del principio de la prueba: se cerró o se reinició.
