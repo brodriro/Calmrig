@@ -172,7 +172,7 @@ mod tests {
         // Suspender y reanudar llegan a cada hilo de forma asíncrona: con el equipo cargado,
         // la lista puede tardar en reflejarlo.
         let listed = |want: bool| {
-            (0..30).any(|_| {
+            (0..100).any(|_| {
                 let found = suspended_pids().expect("congelados").contains(&pid);
                 if found != want {
                     std::thread::sleep(std::time::Duration::from_millis(100));
@@ -186,10 +186,10 @@ mod tests {
         let after = !listed(false);
         let _ = child.kill();
         let _ = child.wait();
-        assert!(frozen, "{pid} no salió como congelado en 3 s");
+        assert!(frozen, "{pid} no salió como congelado en 10 s");
         assert!(
             !after,
-            "{pid} sigue como congelado 3 s después de reanudarlo"
+            "{pid} sigue como congelado 10 s después de reanudarlo"
         );
     }
 }
