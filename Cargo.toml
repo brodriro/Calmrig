@@ -48,6 +48,8 @@ tauri-build = "2.7"
 tauri-plugin-notification = "2.8"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-global-shortcut = "2.4"
+# Icono del juego como `data:` para la UI (la CSP no deja leer archivos); ya lo usa Tauri.
+base64 = "0.23"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [workspace.lints.rust]

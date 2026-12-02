@@ -16,6 +16,7 @@ tauri-build.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
 calmrig-core.workspace = true
 calmrig-device.workspace = true
 calmrig-games.workspace = true

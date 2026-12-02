@@ -283,9 +283,16 @@
       e.textContent = ac ? t('anticheat-warning', { name: antiCheat().name }) : '';
     });
     setText('.fpsNote', k.fps ? FPS_SOURCE[k.fps] : t('fps-none-yet'));
-    setText('.gameName', g.name); setText('.gameExe', g.exe); setText('.gameId', g.appid);
-    setText('.gamePid', g.pids.length ? ` · PID ${g.pids.join(', ')}` : '');
-    $$('.cover').forEach(e => { e.style.background = g.cover || ''; });
+    setText('.gameName', g.name); setText('.gameId', g.appid);
+    /* Solo el exe o la carpeta; la ruta entera va en el título. Sin juego, exe es el motivo. */
+    const pid = g.pids.length ? ` · PID ${g.pids.join(', ')}` : '';
+    setText('.gameExe', g.appid ? g.exe.split(/[\\/]/).pop() : g.exe); setText('.gamePid', pid);
+    $$('.hero .t small').forEach(e => { e.title = g.exe + pid; });
+    $$('.cover').forEach(e => {
+      e.hidden = !g.appid;
+      e.style.backgroundImage = g.icon ? `url("${g.icon}")` : '';
+      e.textContent = g.icon ? '' : [...g.name][0] || '';
+    });
     $$('[data-adapter]').forEach(e => { e.hidden = !g.adapter; }); /* SETTINGS §4.11 */
     if (g.adapter) {
       setText('.adName', g.adapter.name); setText('.adCfg', g.adapter.cfg);

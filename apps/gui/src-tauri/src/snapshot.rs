@@ -4,6 +4,7 @@
 //! no hay ningún valor de muestra.
 
 use anyhow::{Context, Result, bail};
+use base64::prelude::{BASE64_STANDARD, Engine};
 use calmrig_core::{
     Category, EntryStatus, FileStore, JournalStore, Lang, Level, MemoryOp, Plan, PlanOptions,
     ProtectedReason, Snapshot, Subject, defaults, plan, protected_reason,
@@ -12,7 +13,7 @@ use calmrig_device::{CoreKind, DeviceProfile, Sourced};
 use calmrig_platform::{Os, ProcessInfo, Target, scan_processes};
 use calmrig_sensors::{Kind, Label, Reading, Sensor};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -624,6 +625,8 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
 struct GameView {
     appid: u32,
     name: String,
+    /// Icono como `data:image/jpeg`; sin él, la UI pinta la inicial del juego.
+    icon: Option<String>,
     /// Exe en ejecución o, si no lo está, la carpeta del juego.
     exe: String,
     /// Steam lo da como juego en marcha (`RunningAppID`) o tiene procesos bajo su carpeta.
@@ -840,6 +843,12 @@ pub(crate) fn game_targets(
         .unwrap_or_default())
 }
 
+fn icon_url(root: &Path, appid: u32) -> Option<String> {
+    let jpeg = std::fs::read(calmrig_steam::icon(root, appid)?).ok()?;
+    let data = BASE64_STANDARD.encode(jpeg);
+    Some(format!("data:image/jpeg;base64,{data}"))
+}
+
 /// Juegos de Steam y, si no hay, el motivo. La GUI está en primer plano cuando se pide el
 /// snapshot, así que aquí solo cuenta `RunningAppID`.
 fn steam_games(processes: &[ProcessInfo], lang: Lang) -> (Vec<GameView>, Option<String>) {
@@ -856,6 +865,7 @@ fn steam_games(processes: &[ProcessInfo], lang: Lang) -> (Vec<GameView>, Option<
                 GameView {
                     appid: app.appid,
                     name: app.name.clone(),
+                    icon: icon_url(&root, app.appid),
                     exe: procs
                         .first()
                         .map_or(&app.dir, |p| &p.target.exe_path)

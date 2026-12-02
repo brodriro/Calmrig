@@ -148,6 +148,29 @@ pub fn installed_apps(root: &Path) -> Result<Apps> {
     Ok(out)
 }
 
+/// Icono del juego en la caché de Steam: `appcache/librarycache/<appid>/<40 hex>.jpg`, o `None` si
+/// no hay exactamente uno.
+///
+/// Valve no documenta esta carpeta: vista en Steam para Windows, con un JPEG de 32×32.
+pub fn icon(root: &Path, appid: u32) -> Option<PathBuf> {
+    let dir = root
+        .join("appcache")
+        .join("librarycache")
+        .join(appid.to_string());
+    only_icon(std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()))
+}
+
+fn only_icon(files: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    let mut icons = files.filter(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".jpg"))
+            .is_some_and(|n| n.len() == 40 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+    });
+    let first = icons.next()?;
+    icons.next().is_none().then_some(first)
+}
+
 /// appids de Steam Linux Runtime 1.0 (scout), 2.0 (soldier), 3.0 (sniper) y 4.0, según el README
 /// de Valve: <https://github.com/ValveSoftware/steam-runtime/blob/master/README.md>
 const STEAM_LINUX_RUNTIME: [u32; 4] = [1070560, 1391110, 1628350, 4183110];
@@ -189,6 +212,19 @@ fn read_manifest(path: &Path, steamapps: &Path) -> Result<App> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icon_is_the_only_hashed_jpg() {
+        let pick = |names: &[&str]| only_icon(names.iter().map(PathBuf::from));
+        let (a, b) = ("0f".repeat(20) + ".jpg", "1f".repeat(20) + ".jpg");
+        let folder = "a".repeat(40);
+        assert_eq!(
+            pick(&["library_600x900.jpg", &folder, &a]),
+            Some(a.clone().into())
+        );
+        assert_eq!(pick(&["library_600x900.jpg", &folder]), None);
+        assert_eq!(pick(&[&a, &b]), None, "con dos no se sabe cuál es");
+    }
 
     fn temp_steam(name: &str) -> PathBuf {
         let root =
