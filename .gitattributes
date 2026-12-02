@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
+# Archivos firmados: los bytes no pueden cambiar al hacer checkout.
+crates/rules/tests/fixtures/rules-pack/** -text

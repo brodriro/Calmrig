@@ -1,7 +1,7 @@
-//! Aviso de que `framerush bench` está midiendo, en la carpeta de datos ([`crate::data_dir`]):
-//! la GUI pausa su contador de FPS en vivo mientras lo ve, como hace con «Medir». Si no, su
-//! sesión continua de PresentMon (otro consumidor ETW con su propio proceso) carga la CPU solo
-//! en las capturas de `bench` que coincidan con ella y sesga la comparación A/B.
+//! Aviso de que la CLI está midiendo (`framerush bench` o `framerush fps`), en la carpeta de
+//! datos ([`crate::data_dir`]): la GUI pausa su contador de FPS en vivo mientras lo ve, como hace
+//! con «Medir». Si no, su sesión continua de PresentMon (otro consumidor ETW con su propio
+//! proceso) carga la CPU solo en las capturas que coincidan con ella y sesga la comparación A/B.
 //!
 //! El aviso guarda el `Target` del proceso de `bench` (PID, arranque y ruta): si `bench` muere
 //! sin borrarlo, el PID ya no es ese proceso y el aviso no cuenta, así que la GUI no se queda en

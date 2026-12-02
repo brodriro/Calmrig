@@ -261,10 +261,17 @@ fn inputs_with(phase: &dyn Fn(&'static str), lang: Lang) -> Result<Inputs> {
     };
     let device = native_device(os);
     phase("device");
-    let rules = framerush_rules::embedded().context(lang.pick(
-        "las reglas embebidas no son válidas",
-        "the embedded rules are not valid",
-    ))?;
+    // Más el paquete firmado de la carpeta de datos (It4.2); si se ignora, queda en el log.
+    let (rules, pack) = framerush_rules::installed(framerush_platform::data_dir().as_deref())
+        .context(lang.pick(
+            "las reglas embebidas no son válidas",
+            "the embedded rules are not valid",
+        ))?;
+    match pack {
+        framerush_rules::PackStatus::Absent => {}
+        framerush_rules::PackStatus::Loaded { .. } => tracing::info!("{pack}"),
+        framerush_rules::PackStatus::Ignored(_) => tracing::warn!("{pack}"),
+    }
     phase("rules");
     let processes = scan_processes().context(lang.pick(
         "no se pudo listar los procesos",
@@ -502,7 +509,7 @@ fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
         }),
         battery_warning: defaults::battery_warning(d),
         power,
-        vbs_active: d.vbs_hvci_enabled,
+        vbs_active: d.vbs_running,
         hags_supported: d.hags_supported,
         windows11: d.windows_11,
         antivirus: d.antivirus.clone(),

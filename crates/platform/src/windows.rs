@@ -19,6 +19,7 @@ mod cpus;
 mod defender;
 mod display;
 mod effects;
+mod etw;
 mod frozen;
 mod hardware;
 mod helper;
@@ -848,6 +849,10 @@ impl Inventory for WindowsPlatform {
 
     fn vbs_running(&self) -> Result<Option<bool>> {
         inventory::vbs_running()
+    }
+
+    fn hvci_running(&self) -> Result<Option<bool>> {
+        inventory::hvci_running()
     }
 
     fn hello_ess_enabled(&self) -> Result<Option<bool>> {

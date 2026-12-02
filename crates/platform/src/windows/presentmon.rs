@@ -14,6 +14,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use sysinfo::{Pid, ProcessesToUpdate, System};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// Nombre con el que lo instala el instalador.
@@ -46,6 +47,8 @@ pub(crate) fn check_seconds(seconds: u32) -> Result<()> {
 /// Mide `pid` durante `seconds` y devuelve los fotogramas de su cadena principal.
 pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>> {
     check_seconds(seconds)?;
+    stop_orphans(exe);
+    let session = format!("{SESSION_PREFIX}{}", std::process::id());
     let mut child = Command::new(exe)
         .args(["--process_id", &pid.to_string()])
         .args(["--timed", &seconds.to_string(), "--terminate_after_timed"])
@@ -54,10 +57,7 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
         // que quita `MsGPUBusy` (README-ConsoleApplication.md de la v2.6.0).
         .args(["--output_stdout", "--no_console_stats"])
         // Nombre propio por proceso de FrameRush; si quedó una sesión colgada, se reemplaza.
-        .args([
-            "--session_name",
-            &format!("FrameRush-{}", std::process::id()),
-        ])
+        .args(["--session_name", &session])
         .arg("--stop_existing_session")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -76,6 +76,7 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                stop_session(exe, &session);
                 return Err(PlatformError::Os("PresentMon no terminó a tiempo".into()));
             }
             Err(e) => return Err(PlatformError::Os(format!("esperar a PresentMon: {e}"))),
@@ -143,7 +144,8 @@ impl Live {
     pub(crate) fn start(exe: &Path, pid: u32) -> Result<Self> {
         // Nombre distinto del de `run` («Medir» y `bench`): el `--stop_existing_session` de una
         // no cierra la otra.
-        let session = format!("FrameRush-live-{}", std::process::id());
+        stop_orphans(exe);
+        let session = format!("{LIVE_PREFIX}{}", std::process::id());
         let mut child = Command::new(exe)
             .args(["--process_id", &pid.to_string()])
             .arg("--terminate_on_proc_exit")
@@ -225,6 +227,43 @@ impl Drop for Live {
         let _ = self.child.kill();
         let _ = self.child.wait();
         stop_session(&self.exe, &self.session);
+    }
+}
+
+/// Nombres de las sesiones ETW de FrameRush, seguidos del PID del proceso que las abre.
+const SESSION_PREFIX: &str = "FrameRush-";
+const LIVE_PREFIX: &str = "FrameRush-live-";
+
+/// El PID que abrió la sesión `name`, si es de FrameRush.
+fn session_owner(name: &str) -> Option<u32> {
+    name.strip_prefix(LIVE_PREFIX)
+        .or_else(|| name.strip_prefix(SESSION_PREFIX))?
+        .parse()
+        .ok()
+}
+
+/// Cierra las sesiones de FrameRush cuyo proceso ya no existe (o su PID es ahora de otro
+/// programa): mientras siguen abiertas, PresentMon puede perder eventos y no dar ningún
+/// fotograma (visto el 2026-12-02). Sin permiso para cerrarlas no pasa nada: lo hará el helper.
+fn stop_orphans(exe: &Path) {
+    let sessions: Vec<(String, Pid)> = super::etw::session_names()
+        .into_iter()
+        .filter_map(|name| session_owner(&name).map(|pid| (name, Pid::from_u32(pid))))
+        .collect();
+    if sessions.is_empty() {
+        return;
+    }
+    let pids: Vec<Pid> = sessions.iter().map(|(_, pid)| *pid).collect();
+    let mut system = System::new();
+    system.refresh_processes(ProcessesToUpdate::Some(&pids), true);
+    for (name, pid) in sessions {
+        let ours = system.process(pid).is_some_and(|p| {
+            let exe = p.name().to_string_lossy().to_ascii_lowercase();
+            exe.starts_with("framerush")
+        });
+        if !ours {
+            stop_session(exe, &name);
+        }
     }
 }
 
@@ -516,6 +555,15 @@ mod tests {
         stream.push("Application,ProcessID");
         stream.push("cs2.exe,1");
         assert!(stream.take().is_empty());
+    }
+
+    #[test]
+    fn only_framerush_sessions_have_an_owner() {
+        assert_eq!(session_owner("FrameRush-live-3056"), Some(3056));
+        assert_eq!(session_owner("FrameRush-14640"), Some(14640));
+        assert_eq!(session_owner("FrameRush-diag"), None);
+        assert_eq!(session_owner("FrameRush-live-"), None);
+        assert_eq!(session_owner("PresentMon"), None);
     }
 
     #[test]

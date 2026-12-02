@@ -3,7 +3,7 @@
 //! **Hipótesis sin medir**: en un juego limitado por la CPU, un tope algo por debajo de lo que
 //! el equipo sostiene deja a la CPU tiempo libre en cada fotograma, lo que podría bajar su
 //! temperatura y estabilizar el 1 % low. Nada de esto está comprobado: la sugerencia se muestra
-//! para probarla con `framerush bench` y **nunca se aplica sola**.
+//! para probarla con `framerush fps`, relanzando el juego, y **nunca se aplica sola**.
 //!
 //! Regla (propuesta de diseño, 2026-11-29; no viene de ninguna documentación):
 //!
@@ -15,6 +15,9 @@
 //! 4. Si el 1 % low llega a los Hz del monitor, el tope son los Hz: el monitor no muestra más
 //!    imágenes completas por segundo que su frecuencia.
 //! 5. Si el tope no queda por debajo del FPS medio, no limitaría nada: no hay sugerencia.
+//!    Tampoco si no llega a la mitad de los Hz: cada imagen se repetiría más de dos refrescos, y un
+//!    1 % low tan bajo es una captura con tirones, no lo que el equipo sostiene (visto con CS2: 31
+//!    FPS en 75 Hz, 2026-12-02).
 //! 6. Sin Hz detectados se sugiere el 1 % low igualmente, marcado como sin comprobar contra el
 //!    monitor (la UI lo muestra como "estimado").
 
@@ -33,7 +36,7 @@ pub enum CapBasis {
     RefreshRate,
 }
 
-/// Tope sugerido. Es una hipótesis: hay que probarlo con `framerush bench`.
+/// Tope sugerido. Es una hipótesis: hay que probarlo midiendo con él y sin él.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FpsCapSuggestion {
@@ -63,6 +66,8 @@ pub enum NoFpsCap {
     UnknownBound,
     /// El tope no quedaría por debajo del FPS medio, así que no limitaría nada.
     NotLimiting,
+    /// El tope no llegaría a la mitad de los Hz del monitor.
+    TooLow,
 }
 
 /// Aplica la regla del módulo a `stats` con los Hz del monitor del juego (`refresh_hz`,
@@ -89,6 +94,9 @@ pub fn suggest_fps_cap(
     };
     if f64::from(cap) >= stats.avg_fps {
         return Err(NoFpsCap::NotLimiting);
+    }
+    if refresh_hz.is_some_and(|hz| f64::from(cap) < f64::from(hz) / 2.0) {
+        return Err(NoFpsCap::TooLow);
     }
     Ok(FpsCapSuggestion {
         cap,
@@ -216,6 +224,18 @@ mod tests {
             suggest_fps_cap(Some(&flat), None),
             Err(NoFpsCap::NotLimiting)
         );
+    }
+
+    #[test]
+    fn a_cap_below_half_the_refresh_rate_is_not_suggested() {
+        // La captura real de CS2 (2026-12-02): 58 FPS de media y 31,7 de 1 % low en 75 Hz.
+        let cs2 = stats(58.3, 31.7, Bound::Cpu);
+        assert_eq!(suggest_fps_cap(Some(&cs2), Some(75)), Err(NoFpsCap::TooLow));
+        // Justo la mitad sí vale.
+        let half = stats(58.3, 30.0, Bound::Cpu);
+        assert_eq!(suggest_fps_cap(Some(&half), Some(60)).unwrap().cap, 30);
+        // Sin Hz no hay con qué compararlo: sigue saliendo como estimado.
+        assert!(suggest_fps_cap(Some(&cs2), None).unwrap().is_estimated());
     }
 
     #[test]

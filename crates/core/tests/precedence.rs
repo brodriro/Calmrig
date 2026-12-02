@@ -136,7 +136,7 @@ fn p2_anticheat_turns_off_game_tuning() {
 fn p10_vbs_hvci_off_yields_to_anticheats() {
     let m = MockPlatform::new(4);
     let mut device = samples::hybrid_laptop();
-    device.vbs_hvci_enabled = Some(true);
+    device.vbs_running = Some(true);
     let elevated = PlanOptions {
         elevated: true,
         ..PlanOptions::default()

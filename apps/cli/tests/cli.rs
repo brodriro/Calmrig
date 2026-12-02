@@ -105,7 +105,11 @@ fn affinity_needs_a_game_and_a_valid_list() {
             "auto con topología: {stdout}"
         );
     } else {
-        assert!(!ok, "sin topología no se inventa una (R8)");
+        // macOS no fija la afinidad (`Capabilities::affinity`): se rechaza siempre.
+        assert!(!ok, "sin afinidad en este SO: {stdout}");
+        let (ok, _) = framerush_in(&dir, &["plan", "--game", &pid, "--affinity", "0,2-3,2"]);
+        assert!(!ok, "sin afinidad en este SO");
+        return;
     }
     let (ok, stdout) = framerush_in(&dir, &["plan", "--game", &pid, "--affinity", "0,2-3,2"]);
     if stdout.contains("anticheat") {
@@ -372,10 +376,28 @@ fn persistent_priority_is_not_offered_outside_windows() {
     assert!(!dir.join("session.json").exists());
 }
 
+/// «FrameRush Max» ya está activo en el equipo (una sesión sin restaurar): nunca se duplica a sí
+/// mismo, así que el plan propio no se ofrece y sus tests no tienen nada que comprobar.
+#[cfg(windows)]
+fn own_plan_active() -> bool {
+    let out = Command::new("powercfg")
+        .arg("/getactivescheme")
+        .output()
+        .expect("powercfg");
+    let active = String::from_utf8_lossy(&out.stdout).contains("FrameRush Max");
+    if active {
+        eprintln!("omitido: «FrameRush Max» está activo; restaura antes de probar");
+    }
+    active
+}
+
 /// P3: el plan propio sale marcado desde Agresivo en Windows y `--exclude` lo quita.
 #[cfg(windows)]
 #[test]
 fn custom_power_plan_from_agresivo() {
+    if own_plan_active() {
+        return;
+    }
     let dir = temp_dir("custom-power-plan");
     let (ok, stdout) = framerush_in(&dir, &["plan", "--level", "normal"]);
     assert!(ok);
@@ -409,6 +431,9 @@ fn custom_power_plan_from_agresivo() {
 #[cfg(windows)]
 #[test]
 fn cstates_off_rides_on_the_custom_plan_at_extremo() {
+    if own_plan_active() {
+        return;
+    }
     let dir = temp_dir("cstates-off");
     let (ok, stdout) = framerush_in(&dir, &["plan", "--level", "agresivo"]);
     assert!(ok);
@@ -439,6 +464,9 @@ fn cstates_off_rides_on_the_custom_plan_at_extremo() {
 #[cfg(windows)]
 #[test]
 fn cpu_boost_off_is_opt_in_inside_the_custom_plan() {
+    if own_plan_active() {
+        return;
+    }
     let dir = temp_dir("cpu-boost-off");
     for level in ["agresivo", "extremo"] {
         let (ok, stdout) = framerush_in(&dir, &["plan", "--level", level]);

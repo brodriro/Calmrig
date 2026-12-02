@@ -23,6 +23,8 @@ serde_json = "1"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 thiserror = "2"
 toml = "0.9"
+# Firma del paquete de reglas opcional (It4.2): minisign (Ed25519), sin dependencias.
+minisign-verify = "0.3"
 # VDF de Steam (libraryfolders.vdf, appmanifest_*.acf).
 keyvalues-parser = "0.2.4"
 clap = { version = "4", features = ["derive"] }

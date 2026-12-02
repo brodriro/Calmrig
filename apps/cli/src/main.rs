@@ -88,7 +88,7 @@ enum Command {
     /// Deshace toda la sesión (Restaurar).
     Revert,
     /// Vista Estado: lo que la sesión tiene aplicado, el valor actual de cada ajuste del
-    /// sistema, VBS/HVCI, plan de energía, Hz y config de los juegos. No toca el sistema.
+    /// sistema, VBS, HVCI, plan de energía, Hz y config de los juegos. No toca el sistema.
     Status {
         /// Salida en JSON (exportable).
         #[arg(long)]
@@ -442,6 +442,8 @@ fn capture_frames(
     if !platform.frame_capture_available() {
         bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
     }
+    // Como en `bench`: la GUI pausa su contador en vivo para no medir con dos PresentMon.
+    let _mark = mark_measuring();
     println!(
         "Midiendo {} (PID {}) durante {seconds} s con PresentMon…",
         game.name, game.target.pid
@@ -488,6 +490,7 @@ fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core
                 NoFpsCap::GpuBound => "limita la GPU y la idea es para juegos limitados por la CPU",
                 NoFpsCap::UnknownBound => "no se sabe si limita la CPU",
                 NoFpsCap::NotLimiting => "un tope no quedaría por debajo del FPS medio",
+                NoFpsCap::TooLow => "el 1 % low no llega a la mitad de los Hz del monitor",
             };
             println!("Tope de FPS:     sin sugerencia ({why})");
             return;
@@ -509,21 +512,12 @@ fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core
     );
 }
 
-/// Cómo probar el tope `cap` con lo que hay en este SO.
-#[cfg(windows)]
+/// Cómo probar el tope `cap`. `bench` y «Medir» no sirven: no relanzan el juego, y CS2 lee el tope
+/// al arrancar (PLAN.md V40).
+#[cfg(any(windows, target_os = "linux"))]
 fn try_fps_cap(cap: u32) -> String {
     format!(
-        "pruébalo con framerush bench (p. ej. `framerush bench --game <exe> --appid <id> \
-         --fps-cap {cap}` si el juego tiene adaptador)"
-    )
-}
-
-/// Cómo probar el tope `cap` con lo que hay en este SO: `framerush bench` es solo de Windows.
-#[cfg(target_os = "linux")]
-fn try_fps_cap(cap: u32) -> String {
-    format!(
-        "pruébalo midiendo con `framerush fps` antes y después de poner un tope de {cap} FPS \
-         en el juego, varias veces cada uno, y compara"
+        "pruébalo midiendo con `framerush fps` con un tope de {cap} FPS y sin él, varias veces cada          uno y relanzando el juego al cambiarlo, y compara"
     )
 }
 
@@ -736,7 +730,7 @@ fn build_plan(
         bail!("sistema operativo no admitido");
     };
     let device = native_device(os);
-    let rules = framerush_rules::embedded().context("las reglas embebidas no son válidas")?;
+    let rules = installed_rules()?;
     let processes = scan_processes().context("no se pudo listar los procesos")?;
     let game = resolve_game(&processes, game)?;
     let (tweaks, admin_tweaks) = native_tweaks();
@@ -1014,6 +1008,9 @@ fn game_affinity(
             plan.anticheats.join(", ")
         );
     }
+    if !native_affinity() {
+        bail!("este sistema no permite fijar la afinidad de un proceso");
+    }
     let cpus = if spec == "auto" {
         let cores = defaults::affinity_cpus(device).value;
         if cores.is_empty() {
@@ -1256,7 +1253,7 @@ fn print_device(device: &DeviceProfile) {
             bytes as f64 / f64::from(1u32 << 30)
         ));
     }
-    match device.vbs_hvci_enabled {
+    match device.vbs_running {
         Some(true) => system.push("VBS en ejecución".into()),
         Some(false) => system.push("VBS desactivado".into()),
         None => {}
@@ -1430,7 +1427,7 @@ fn is_rule_of_this_os(id: &str) -> Result<bool> {
     let Some(os) = Os::current() else {
         return Ok(false);
     };
-    let rules = framerush_rules::embedded().context("las reglas embebidas no son válidas")?;
+    let rules = installed_rules()?;
     Ok(rules
         .iter()
         .any(|r| r.id == id && !r.matches.for_os(os).is_empty()))
@@ -2358,6 +2355,24 @@ fn native_services(
     vec![]
 }
 
+/// La plataforma nativa puede fijar la afinidad de un proceso (macOS no: `Capabilities`).
+fn native_affinity() -> bool {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        use framerush_platform::Capabilities;
+        Native::new().capabilities().affinity
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use framerush_platform::Capabilities;
+        framerush_platform::MacosPlatform::new()
+            .capabilities()
+            .affinity
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    false
+}
+
 /// Operaciones de memoria que admite la plataforma nativa.
 fn native_memory() -> Vec<MemoryOp> {
     #[cfg(any(windows, target_os = "linux"))]
@@ -2368,6 +2383,39 @@ fn native_memory() -> Vec<MemoryOp> {
         }
     }
     vec![]
+}
+
+/// Avisa en la carpeta de datos de que esta CLI mide ([`framerush_platform::BenchMark`]): la
+/// GUI pausa su contador de FPS en vivo mientras dure. `None` si no se pudo; la medición sigue.
+#[cfg(windows)]
+fn mark_measuring() -> Option<framerush_platform::BenchMark> {
+    let mark = scan_processes()
+        .context("no se pudo listar los procesos")
+        .and_then(|ps| {
+            let me = ps
+                .into_iter()
+                .find(|p| p.target.pid == std::process::id())
+                .context("este proceso no aparece en la lista")?;
+            let dir = data_dir()?;
+            Ok(framerush_platform::BenchMark::create(&dir, &me.target)?)
+        });
+    mark.inspect_err(|e| {
+        tracing::warn!(error = %format!("{e:#}"), "no se pudo avisar a la GUI de que se mide");
+    })
+    .ok()
+}
+
+/// Reglas embebidas más el paquete firmado de la carpeta de datos (PLAN.md It4.2). Si el
+/// paquete se ignora, se avisa y quedan las embebidas.
+fn installed_rules() -> Result<Vec<framerush_core::Rule>> {
+    let (rules, pack) = framerush_rules::installed(framerush_platform::data_dir().as_deref())
+        .context("las reglas embebidas no son válidas")?;
+    match pack {
+        framerush_rules::PackStatus::Absent => {}
+        framerush_rules::PackStatus::Loaded { .. } => tracing::info!("{pack}"),
+        framerush_rules::PackStatus::Ignored(_) => eprintln!("Aviso: {pack}."),
+    }
+    Ok(rules)
 }
 
 /// Carpeta de datos (PLAN.md It1.1): `FRAMERUSH_DATA_DIR` o la del SO

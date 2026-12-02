@@ -15,9 +15,10 @@ Herramienta en Rust que prepara el sistema para jugar. Limita los procesos de fo
 - **Turbo** («Jugar ahora»): lanza el juego desde Steam, congela lo marcado y vuelve a escanear mientras juegas.
 - **Watchdog**: al cerrar el juego deshace los cambios de la sesión, también con la ventana de FrameRush cerrada.
 - **Perfiles por juego**: guarda lo elegido para cada juego y puede aplicarlo solo al abrirlo desde Steam.
-- **Sensores**: temperatura de la GPU (NVIDIA) y ventiladores. Lo que no se puede leer aparece como «No disponible», nunca como 0.
+- **Sensores**: temperatura de la GPU (NVIDIA) y ventiladores. En Windows, con el driver [PawnIO](https://pawnio.eu/) (el instalador ofrece instalarlo), también la temperatura de la CPU (Intel y AMD) y los ventiladores de placas con chip Nuvoton NCT6779D–NCT6799D. Lo que no se puede leer aparece como «No disponible», nunca como 0.
+- **Tarjeta del equipo**: CPU y núcleos, GPU y VRAM, y qué limitó al juego (CPU o GPU) en su último «Medir»; sin medición dice «desconocido», no lo adivina.
 - **Medir FPS**: con el juego abierto, «Medir» alterna varias rondas sin cambios (A) y con lo marcado aplicado (B) en la misma partida y, para cada métrica (FPS medio, 1 % y 0,1 % low, tirones, CPU y GPU ocupadas), dice si mejora, empeora o queda dentro del ruido. Al terminar o cancelar restaura el equipo. En Windows usa [PresentMon](https://github.com/GameTechDev/PresentMon) de Intel, que va en el instalador, y el encabezado muestra los FPS en vivo; en Linux lee el registro de [MangoHud](https://github.com/flightlessmango/MangoHud) (`mangohud %command%` con `output_folder` y `autostart_log=1`), también para los FPS en vivo.
-- **CLI de medición**: `framerush fps --game <exe o PID>` para una captura y, en Windows, `framerush bench --game <exe>` para la prueba A/B (`--only <ajuste>` mide un solo ajuste y `--hotkey F9` sincroniza cada captura con un recorrido).
+- **CLI de medición**: `framerush fps --game <exe o PID>` para una captura y, en Windows, `framerush bench --game <exe>` para la prueba A/B (`--only <ajuste>` mide un solo ajuste y `--hotkey F9` sincroniza cada captura con un recorrido). Mientras miden, el contador de FPS en vivo de la interfaz se pausa para no medir con dos PresentMon a la vez.
 - Interfaz en español e inglés, con línea de comandos (`framerush`) para todo.
 
 ## Seguridad

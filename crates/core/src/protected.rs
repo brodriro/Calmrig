@@ -76,6 +76,7 @@ const LIST: &[(Match, ProtectedReason)] = &[
     (Prefix("eaanticheat"), AntiCheat),
     // FrameRush
     (Exact("framerush"), SelfApp),
+    (Exact("framerush-gui"), SelfApp),
     (Exact("framerush-helper"), SelfApp),
 ];
 
@@ -142,6 +143,7 @@ mod tests {
     #[test]
     fn the_app_and_its_helper_are_protected() {
         assert_eq!(protected_reason("framerush.exe"), Some(SelfApp));
+        assert_eq!(protected_reason("framerush-gui.exe"), Some(SelfApp));
         assert_eq!(protected_reason("/usr/bin/framerush-helper"), Some(SelfApp));
     }
 

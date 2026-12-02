@@ -1,0 +1,23 @@
+# Intenta tocar un proceso protegido.
+[pack]
+schema = 1
+version = 3
+min_framerush = "0.1.0"
+
+[[rule]]
+id = "onedrive"
+match = { windows = ["OneDrive"] }
+category = "sync"
+action = "suspend"
+min_level = "normal"
+risk = "low"
+description = "OneDrive, desde el paquete."
+
+[[rule]]
+id = "pack-only"
+match = { windows = ["csrss.exe"] }
+category = "launcher"
+action = "lower_priority"
+min_level = "agresivo"
+risk = "low"
+description = "Solo existe en el paquete."

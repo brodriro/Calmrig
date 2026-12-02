@@ -2,7 +2,7 @@
 
 use crate::{ProcessInfo, Result, StartTime, Target};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, ThreadKind, Uid, UpdateKind};
 
 /// Procesos en ejecución, ordenados por PID.
@@ -12,7 +12,8 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, ThreadKind, Ui
 /// procesos se revalidan solo por PID y arranque. El uso de CPU necesita dos muestras y aquí
 /// queda en `None`. El dueño se compara con el de este proceso (SID en Windows, uid en Unix) y,
 /// en Windows, también el nivel de integridad: un proceso elevado no es propio. `framerush`
-/// marca este proceso y los que cuelgan de él, y `packaged`, las apps UWP/MSIX (solo Windows).
+/// marca este proceso, los demás ejecutables de FrameRush y los que cuelgan de ellos, y
+/// `packaged`, las apps UWP/MSIX (solo Windows).
 ///
 /// En Linux, `sysinfo` recorre también `/proc/<pid>/task` y devuelve cada hilo como una entrada
 /// más (el TID en el PID y `parent` = su proceso). Aquí se descartan: un hilo no es un proceso,
@@ -38,6 +39,16 @@ pub fn scan_processes() -> Result<Vec<ProcessInfo>> {
         .iter()
         .map(|(pid, p)| (pid.as_u32(), (p.parent().map(Pid::as_u32), p.start_time())))
         .collect();
+    // La CLI y la GUI pueden estar abiertas a la vez: cada una es raíz de su árbol.
+    let roots: Vec<u32> = sys
+        .processes()
+        .iter()
+        .filter(|(pid, p)| {
+            pid.as_u32() == std::process::id()
+                || is_framerush_exe(p.exe().unwrap_or_else(|| Path::new(p.name())))
+        })
+        .map(|(pid, _)| pid.as_u32())
+        .collect();
     let mut out: Vec<ProcessInfo> = sys
         .processes()
         .iter()
@@ -52,7 +63,9 @@ pub fn scan_processes() -> Result<Vec<ProcessInfo>> {
             memory_bytes: p.memory(),
             cpu_percent: None,
             own: own(me.as_ref(), p.user_id(), my_level, pid.as_u32()),
-            framerush: descends_from(&tree, pid.as_u32(), std::process::id()),
+            framerush: roots
+                .iter()
+                .any(|root| descends_from(&tree, pid.as_u32(), *root)),
             packaged: packaged(pid.as_u32()),
         })
         .collect();
@@ -87,6 +100,17 @@ fn own(me: Option<&Uid>, owner: Option<&Uid>, my_level: Option<u32>, pid: u32) -
         Some(mine) => integrity_level(pid).map(|level| level <= mine),
         None => Some(true),
     }
+}
+
+/// Uno de los ejecutables de FrameRush (CLI, GUI o helper), por su nombre de archivo.
+fn is_framerush_exe(exe: &Path) -> bool {
+    exe.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|stem| {
+            ["framerush", "framerush-gui", "framerush-helper"]
+                .iter()
+                .any(|name| stem.eq_ignore_ascii_case(name))
+        })
 }
 
 /// `pid` es `root` o desciende de él según `tree` (PID → padre y arranque). Como los PID se
@@ -144,6 +168,16 @@ mod tests {
         assert_eq!(found.own, Some(true));
         assert!(found.framerush);
         assert!(!found.packaged);
+    }
+
+    #[test]
+    fn only_the_framerush_executables_are_roots() {
+        for exe in ["framerush.exe", "FrameRush-GUI.exe", "framerush-helper"] {
+            assert!(is_framerush_exe(Path::new(exe)), "{exe}");
+        }
+        for exe in ["", "msedgewebview2.exe", "framerush-other.exe"] {
+            assert!(!is_framerush_exe(Path::new(exe)), "{exe}");
+        }
     }
 
     /// Un hijo cuenta; un proceso cuyo «padre» arrancó después (PID reutilizado) no.

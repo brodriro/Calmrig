@@ -186,6 +186,9 @@ pub trait Inventory {
     fn total_memory(&self) -> Result<Option<u64>>;
     /// Si VBS (Device Guard) está en ejecución; `None` si el SO no lo tiene o no lo expone.
     fn vbs_running(&self) -> Result<Option<bool>>;
+    /// Si la integridad de memoria (HVCI) está en ejecución: VBS puede estar en marcha sin ella.
+    /// `None` si el SO no lo tiene o no lo expone.
+    fn hvci_running(&self) -> Result<Option<bool>>;
     /// Si Windows Hello tiene activado el inicio de sesión mejorado (ESS), que usa VBS y lo
     /// mantiene en marcha; `None` si el SO no lo dice.
     fn hello_ess_enabled(&self) -> Result<Option<bool>>;

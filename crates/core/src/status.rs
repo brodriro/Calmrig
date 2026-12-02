@@ -25,12 +25,12 @@ fn line(label: impl Into<String>, value: impl Into<String>) -> StateLine {
     }
 }
 
-/// VBS/HVCI, plan de energía activo y frecuencia de cada monitor, según `device`, en `lang`.
+/// VBS, integridad de memoria (HVCI), plan de energía activo y frecuencia de cada monitor, según `device`, en `lang`.
 pub fn system_state(device: &DeviceProfile, lang: Lang) -> Vec<StateLine> {
     let na = unavailable(lang);
-    let vbs = match device.vbs_hvci_enabled {
+    let running = |state| match state {
         Some(true) => lang.pick("en ejecución", "running"),
-        Some(false) => lang.pick("desactivado", "off"),
+        Some(false) => lang.pick("no está en ejecución", "not running"),
         None => na,
     };
     let plan = device
@@ -39,7 +39,11 @@ pub fn system_state(device: &DeviceProfile, lang: Lang) -> Vec<StateLine> {
         .and_then(|id| device.power_plans.iter().find(|p| p.id == id))
         .map_or(na.to_owned(), |p| p.name.clone());
     let mut lines = vec![
-        line("VBS/HVCI", vbs),
+        line("VBS", running(device.vbs_running)),
+        line(
+            lang.pick("Integridad de memoria (HVCI)", "Memory integrity (HVCI)"),
+            running(device.hvci_running),
+        ),
         line(lang.pick("Plan de energía", "Power plan"), plan),
     ];
     if device.displays.is_empty() {
@@ -127,7 +131,8 @@ mod tests {
     #[test]
     fn reads_vbs_plan_and_hz_from_the_device() {
         let mut d = samples::hybrid_laptop();
-        d.vbs_hvci_enabled = Some(false);
+        d.vbs_running = Some(true);
+        d.hvci_running = Some(false);
         d.power_plans = vec![PowerPlan {
             id: "a".into(),
             name: "Equilibrado".into(),
@@ -145,14 +150,18 @@ mod tests {
             primary: true,
         }];
         let lines = system_state(&d, Lang::Es);
-        assert_eq!(lines[0].value, "desactivado");
-        assert_eq!(lines[1].value, "Equilibrado");
-        assert_eq!(lines[2].label, "Monitor DISPLAY1 (principal)");
-        assert_eq!(lines[2].value, "1920×1080 a 60 Hz (máx. 144 Hz)");
+        // VBS en marcha sin HVCI (visto en real, 2026-12-02): cada uno con su estado.
+        assert_eq!(lines[0].value, "en ejecución");
+        assert_eq!(lines[1].value, "no está en ejecución");
+        assert_eq!(lines[2].value, "Equilibrado");
+        assert_eq!(lines[3].label, "Monitor DISPLAY1 (principal)");
+        assert_eq!(lines[3].value, "1920×1080 a 60 Hz (máx. 144 Hz)");
         let en = system_state(&d, Lang::En);
-        assert_eq!(en[0].value, "off");
-        assert_eq!(en[2].label, "Display DISPLAY1 (primary)");
-        assert_eq!(en[2].value, "1920×1080 at 60 Hz (max 144 Hz)");
+        assert_eq!(en[0].value, "running");
+        assert_eq!(en[1].label, "Memory integrity (HVCI)");
+        assert_eq!(en[1].value, "not running");
+        assert_eq!(en[3].label, "Display DISPLAY1 (primary)");
+        assert_eq!(en[3].value, "1920×1080 at 60 Hz (max 144 Hz)");
     }
 
     #[test]

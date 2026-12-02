@@ -1,4 +1,5 @@
-//! Base de reglas en TOML (embebida + override del usuario) y su validación (PLAN.md §3).
+//! Base de reglas en TOML (embebida + paquete firmado opcional + override del usuario) y su
+//! validación (PLAN.md §3, It4.2).
 //!
 //! Añadir procesos es un cambio de datos en `rules/*.toml`, no de código. Un archivo del
 //! usuario con el mismo `id` sustituye a la regla embebida, y un `id` nuevo se añade. El
@@ -9,6 +10,10 @@ use framerush_core::{Action, Category, Lang, Level, Recommendation, Risk, Rule, 
 use serde::Deserialize;
 use std::fmt;
 use std::path::{Path, PathBuf};
+
+mod pack;
+
+pub use pack::{PACK_DIR, PACK_FILE, PackError, PackStatus, installed};
 
 /// Archivos de `rules/` embebidos en el binario: `(nombre, contenido)`.
 const EMBEDDED: &[(&str, &str)] = &[
@@ -154,10 +159,10 @@ pub fn validate(rules: &[Rule]) -> Result<(), RulesError> {
         if (r.action == Action::StopService) != (r.category == Category::Service) {
             bad("stop_service y la categoría service van siempre juntos");
         }
-        if r.action != Action::StopService {
-            for n in r.matches.all().filter(|n| is_protected(n)) {
-                bad(&format!("{n} está en la lista de protegidos"));
-            }
+        // También en `stop_service`: los servicios de los anticheats (`BEService`, `vgc`…) y las
+        // unidades `systemd-*` llevan el nombre de su proceso protegido.
+        for n in r.matches.all().filter(|n| is_protected(n)) {
+            bad(&format!("{n} está en la lista de protegidos"));
         }
     }
     if problems.is_empty() {
@@ -321,6 +326,35 @@ description = "Indexador de búsqueda."
     }
 
     #[test]
+    fn a_service_rule_cannot_stop_a_protected_service() {
+        let mut rules = sample();
+        if let Some(r) = rules.iter_mut().find(|r| r.id == "wsearch") {
+            r.matches = parse(
+                "x.toml",
+                "[[rule]]
+id = \"x\"
+match = { windows = [\"BEService\"], linux = [\"systemd-resolved\"] }
+category = \"service\"
+action = \"stop_service\"
+min_level = \"agresivo\"
+risk = \"low\"
+description = \"x\"
+",
+            )
+            .unwrap()
+            .remove(0)
+            .matches;
+        }
+        assert_eq!(
+            problems(&rules),
+            [
+                "BEService está en la lista de protegidos",
+                "systemd-resolved está en la lista de protegidos",
+            ]
+        );
+    }
+
+    #[test]
     fn overrides_replace_by_id_and_append_new_ones() {
         let mut changed = sample()[0].clone();
         changed.min_level = Level::Normal;
@@ -441,6 +475,11 @@ description = "Indexador de búsqueda."
             oem(&["Alienware Command Center Suite"], Some(true)),
             ["dell-alienware-thermal-mode"]
         );
+        // El nombre instalado real que se ha visto (2026-11-30).
+        assert_eq!(
+            oem(&["NitroSense_V31"], Some(true)),
+            ["acer-nitrosense-cooling"]
+        );
         // Sobremesa o sin saber si es portátil: nada (P15).
         assert!(oem(&["MSI Center"], Some(false)).is_empty());
         assert!(oem(&["MSI Center"], None).is_empty());
@@ -466,7 +505,7 @@ when = { apps = [\" \"] }
         use framerush_core::recommendations_for;
         use framerush_device::samples;
         let recs = recommendations().unwrap();
-        assert_eq!(recs.len(), 12);
+        assert_eq!(recs.len(), 13);
         let mut d = samples::hybrid_laptop();
         d.os = framerush_platform::Os::Windows;
         d.laptop = Some(true);

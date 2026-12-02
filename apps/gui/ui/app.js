@@ -65,8 +65,10 @@
   const effAct = p => (p.action === 'kill' && (S.level < 3 || p.risk !== 'low') ? 'suspend' : p.action);
   /* SETTINGS §4.3 y P12: lo que pide admin lleva candado mientras no haya helper elevado. */
   const locked = p => p.locked && !S.admin;
-  const fmt = bytes => (bytes >= GB ? (bytes / GB).toFixed(1) + ' GB' : Math.round(bytes / MB) + ' MB');
-  const gb = bytes => `${Math.round(bytes / GB * 10) / 10} GB`;
+  /* Un decimal con el separador del idioma de la UI. */
+  const num = v => v.toLocaleString(I18N.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const fmt = bytes => (bytes >= GB ? num(bytes / GB) + ' GB' : Math.round(bytes / MB) + ' MB');
+  const gb = bytes => `${(Math.round(bytes / GB * 10) / 10).toLocaleString(I18N.lang)} GB`;
   const avail = id => D.available.includes(id);
 
   function toast(msg, ms = 3200) {
@@ -137,7 +139,7 @@
   const rowBtn = p => (p.limited
     ? ` <button class="btn rowAct" data-release="${esc(p.id)}" data-setting="process-release" title="${t('row-release-title')}">${t('row-release')}</button>`
     : S.released.includes(p.id) ? ` <button class="btn rowAct" data-limit="${esc(p.id)}" data-setting="process-release" title="${t('row-limit-title')}">${t('row-limit')}</button>` : '');
-  const rowHTML = (p, i) => `<label class="p prow ${S.chk[i] ? '' : 'off'} ${locked(p) ? 'lk' : ''}" title="${esc(p.desc)}"><input type="checkbox" data-i="${i}" ${S.chk[i] ? 'checked' : ''} ${locked(p) ? 'disabled' : ''}><span class="n"><b>${esc(p.name)}</b>${lockBadge(p)}${p.limited ? ` <span class="badge r2">${t('row-limited')}</span>` : ''}<i>${esc(p.desc)}</i></span><span class="r">${actBadge(p)} ${p.ramBytes ? fmt(p.ramBytes) : '—'} · ${p.cpu == null ? '— CPU' : p.cpu.toFixed(1) + '%'}${riskBadge(p)}${rowBtn(p)}</span></label>`;
+  const rowHTML = (p, i) => `<label class="p prow ${S.chk[i] ? '' : 'off'} ${locked(p) ? 'lk' : ''}" title="${esc(p.desc)}"><input type="checkbox" data-i="${i}" ${S.chk[i] ? 'checked' : ''} ${locked(p) ? 'disabled' : ''}><span class="n"><b>${esc(p.name)}</b>${lockBadge(p)}${p.limited ? ` <span class="badge r2">${t('row-limited')}</span>` : ''}<i>${esc(p.desc)}</i></span><span class="r">${actBadge(p)} ${p.ramBytes ? fmt(p.ramBytes) : '—'} · ${p.cpu == null ? '— CPU' : num(p.cpu) + '%'}${riskBadge(p)}${rowBtn(p)}</span></label>`;
   const catHTML = c => `<div class="cat">${CAT[c]}<span class="sp"></span><button class="lnk" data-setting="process-category-bulk" data-c="${c}" data-v="1">${t('bulk-all')}</button><button class="lnk" data-setting="process-category-bulk" data-c="${c}" data-v="0">${t('bulk-none')}</button></div>`;
   const lockHTML = l => `<div class="p lk" data-setting="protected-processes"><span>🔒</span><span class="n"><b>${esc(l.name)}</b><i>${esc(l.why)} · ${t('prot-never')}</i></span><span class="r"><span class="badge r0">${t('prot-badge')}</span></span></div>`;
   const stHTML = (s, i, dis) => `<label class="p ${dis ? 'dis' : ''}"><input type="checkbox" data-s="${i}" ${S.stc[i] ? 'checked' : ''} ${dis ? 'disabled' : ''}><span class="n"><b>${esc(s.name)}</b><span class="src">${esc(s.source)}</span><i>${esc(s.why)}${dis ? ' · ' + t('steam-needs-overlay-off') : ''}</i></span><span></span></label>`;
@@ -199,7 +201,7 @@
     let n = 0, ram = 0, cpu = 0;
     D.processes.forEach((p, i) => { if (S.chk[i]) { n++; ram += p.ramBytes; cpu += p.cpu || 0; } });
     /* impact-estimate: solo RAM y CPU, nunca cifras de FPS (PLAN §6). */
-    DS('impact-estimate').forEach(e => { e.innerHTML = t('impact', { ram: `<b>${fmt(ram)}</b>`, cpu: `<b>${cpu.toFixed(1)} %</b>`, n }); });
+    DS('impact-estimate').forEach(e => { e.innerHTML = t('impact', { ram: `<b>${fmt(ram)}</b>`, cpu: `<b>${num(cpu)} %</b>`, n }); });
     setText('.pm', t('checked-of', { n, total: D.processes.length }));
     setText('.stm', t('steam-recs-of', { n: S.stc.filter(Boolean).length, total: D.steamRecs.length }));
   }
@@ -244,7 +246,31 @@
   }
 
   /* ---------- Capacidades del SO y juego seleccionado ---------- */
+  /*
+   * hardware-profile (It5.7, decisión del usuario 2026-12-01): lo detectado más qué limitó en la
+   * última captura de «Medir» de este juego (`Bound::of`, la misma regla que el diagnóstico). No
+   * se adivina con núcleos, VRAM o resolución: sin medición, «desconocido».
+   */
+  const BOUND_KEY = 'framerush.bound.';
+  const boundKey = g => g && (g.appid || g.exe) ? BOUND_KEY + (g.appid || g.exe) : null;
+  function saveBound(g, r) {
+    const k = boundKey(g), st = r && r.stats; if (!k || !st) return;
+    try { localStorage.setItem(k, JSON.stringify({ bound: st.bound, cpu: st.avgCpuBusyMs, gpu: st.avgGpuBusyMs, at: Date.now() })); } catch (_) { /* sin almacenamiento: no se recuerda */ }
+  }
+  function renderHw() {
+    if (S.hw == null) return;
+    const k = boundKey(D.games[S.game]);
+    let m = null;
+    try { m = k && JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { m = null; }
+    const date = m && new Date(m.at).toLocaleDateString(I18N.lang);
+    const line = !m ? t('hw-bound-none')
+      : m.bound === 'cpu' || m.bound === 'gpu' ? t('hw-bound-' + m.bound, { date, cpu: num(m.cpu), gpu: num(m.gpu) })
+      : t('hw-bound-unknown', { date });
+    DS('hardware-profile').forEach(e => { e.innerHTML = `${S.hw}<br><span class="bn">${esc(line)}</span>`; });
+  }
+
   function caps() {
+    renderHw();
     const k = D.caps, g = game(), ac = !!antiCheat();
     const capOf = { win: k.windows, affinity: k.affinity, timer: k.timer, gpu: k.gpu };
     $$('[data-cap]').forEach(e => { e.hidden = !capOf[e.dataset.cap]; });
@@ -291,10 +317,9 @@
       const n = esc(x.name) + (x.vramBytes ? ` ${gb(x.vramBytes)}` : '');
       return x.preferred ? `<b>${n}</b>` : n;
     }).join(' + ');
-    DS('hardware-profile').forEach(e => {
-      e.innerHTML = [cpu ? `<b>${esc(cpu.model)}</b> · ${cores}` : `CPU: ${t('unavailable')}`, gpus || `GPU: ${t('unavailable')}`, d.manufacturer ? esc(d.manufacturer) : '']
-        .filter(Boolean).join(' · ');
-    });
+    S.hw = [cpu ? `<b>${esc(cpu.model)}</b> · ${cores}` : `CPU: ${t('unavailable')}`, gpus || `GPU: ${t('unavailable')}`, d.manufacturer ? esc(d.manufacturer) : '']
+      .filter(Boolean).join(' · ');
+    renderHw();
 
     /* gpu-preference: la GPU que elige core (más VRAM dedicada) o dejarlo al sistema */
     DS('gpu-preference').forEach(sel => {
@@ -357,7 +382,7 @@
   /* perf-metric: qué campo de las estadísticas se dibuja, cómo se escribe y si más es mejor. */
   const PERF_METRIC = {
     fps: { key: 'avgFps', fmt: v => `${Math.round(v)} FPS`, up: true },
-    frametime: { key: 'avgFrametimeMs', fmt: v => `${v.toFixed(1)} ms`, up: false },
+    frametime: { key: 'avgFrametimeMs', fmt: v => `${num(v)} ms`, up: false },
     low1: { key: 'low1Fps', fmt: v => `${Math.round(v)} FPS`, up: true },
   };
   const perfMetric = () => PERF_METRIC[$('[data-setting="perf-metric"] .on')?.dataset.m] || PERF_METRIC.frametime;
@@ -378,6 +403,10 @@
     DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
     $('.perfNoise').hidden = !p.rows;
     renderPerfStats(p);
+    /* Por qué no terminó la última medición: el aviso de 8 s no se ve desde el juego. */
+    const fail = S.perfBusy || !p.fail ? '' : p.fail();
+    $('.perfFail').hidden = !fail;
+    setText('.perfFail', fail);
     const diag = S.perfBusy ? '' : perfDiagnosis(p);
     $('.perfDiag').hidden = !diag;
     setText('.perfDiag', diag);
@@ -393,7 +422,6 @@
      concluye: nunca se rellena con 0. */
   const PERF_ROWS = { avgFps: 'perf-st-avg', low1Fps: 'perf-st-low1', low01Fps: 'perf-st-low01', avgFrametimeMs: 'perf-st-frametime', stutters: 'perf-st-stutters', avgCpuBusyMs: 'perf-st-cpu', avgGpuBusyMs: 'perf-st-gpu' };
   const PERF_VERDICT = { Mejora: ['perf-v-mejora', 'ok'], Empeora: ['perf-v-empeora', 'bad'], DentroDelRuido: ['perf-v-ruido', ''] };
-  const num = v => v.toLocaleString(I18N.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const signed = v => (v >= 0 ? '+' : '') + num(v);
   function renderPerfStats(p) {
     const box = $('.pst'); if (!box) return;
@@ -424,7 +452,7 @@
    */
   function perfDiagnosis(p) {
     const m = p.last; if (!m) return '';
-    const st = m.stats, ms = v => v.toFixed(1), parts = [];
+    const st = m.stats, ms = num, parts = [];
     if (st.bound === 'cpu' || st.bound === 'gpu') parts.push(t('perf-diag-' + st.bound, { cpu: ms(st.avgCpuBusyMs), gpu: ms(st.avgGpuBusyMs) }));
     else if (st.avgCpuBusyMs != null && st.avgGpuBusyMs != null) parts.push(t('perf-diag-unknown-tie'));
     else parts.push(t(D.caps.fps === 'mangohud' ? 'perf-diag-unknown-mangohud' : 'perf-diag-unknown-missing'));
@@ -441,7 +469,7 @@
   }
 
   /* fps-cap sugerido por la última captura (core::suggest_fps_cap): hipótesis para probar con
-     «Medir», nunca se aplica sola; «estimado» si no se conocen los Hz del monitor. */
+     `framerush fps`, nunca se aplica sola; «estimado» si no se conocen los Hz del monitor. */
   function perfCapNote(p) {
     const s = p.last && p.last.fpsCap; if (!s) return '';
     const msg = t(s.basis === 'refreshRate' ? 'perf-cap-hz' : 'perf-cap-low', { cap: s.cap, hz: s.refreshHz ?? '' });
@@ -503,6 +531,13 @@
     p.rows = await api.benchSummary(p.a.map(x => x.stats), p.b.map(x => x.stats));
   }
 
+  /* Mientras «Medir» corre, nada más cambia el equipo: un cambio a mano, o el perfil o Turbo de un
+     juego recién abierto, contaminaría A o B. Avisa y devuelve true si hay que dejarlo. */
+  function blockedByMeasure() {
+    if (S.perfBusy) toast(t('perf-busy'));
+    return S.perfBusy;
+  }
+
   /* «Cancelar» (el propio botón de Medir mientras mide): corta la espera o la captura en curso;
      measure() restaura el equipo al salir. */
   function stopMeasure() {
@@ -550,7 +585,7 @@
           if (side === 'b' && !await apply()) throw new Error(t('perf-not-applied'));
           const label = t('perf-side-' + side, { round, rounds });
           const r = await perfCapture(g, s, label, 2 * round + (side === 'b' ? 1 : 0), steps);
-          S.perf[side].push(r); S.perf.last = r;
+          S.perf[side].push(r); S.perf.last = r; saveBound(g, r); renderHw();
           await perfSummarize();
           renderPerf();
         }
@@ -568,12 +603,14 @@
     S.perfBusy = false; S.perfStop = false;
     btn.textContent = t('medir');
     followLive(); onFps(null);
+    const summary = () => perfSummary(perfMetric(), S.perf);
+    const failures = [];
+    if (error) failures.push(() => t('perf-error', { error: String(error && error.message ? error.message : error) }));
+    if (!restored) failures.push(() => t('perf-restore-failed'));
+    if (!failures.length && S.perf.b.length < rounds) failures.push(() => t('perf-cancelled', { summary: summary() || t('perf-ab-none') }));
+    S.perf.fail = failures.length ? () => failures.map(f => f()).join(' ') : null;
     renderPerf();
-    const summary = perfSummary(perfMetric(), S.perf);
-    if (!restored) toast(t('perf-restore-failed'), 8000);
-    else if (error) toast(t('perf-error', { error: String(error && error.message ? error.message : error) }), 8000);
-    else if (S.perf.b.length < rounds) toast(t('perf-cancelled', { summary: summary || t('perf-ab-none') }), 8000);
-    else toast(t('perf-done', { summary }), 8000);
+    toast(S.perf.fail ? S.perf.fail() : t('perf-done', { summary: summary() }), 8000);
   }
 
   /* ---------- Sesión ---------- */
@@ -608,9 +645,8 @@
       const applied = st.session.length
         ? st.session.map(l => '  ' + t('st-batch', { batch: l.batch, scope: scope[l.scope] || l.scope, state: state[l.status] || l.status, what: l.what }))
         : ['  ' + t('st-nothing')];
-      const pad = Math.max(...st.system.map(l => l.label.length), 0);
       v.textContent = [statusText(), '', t('st-applied'), ...applied, '', t('st-system'),
-        ...st.system.map(l => `  ${l.label.padEnd(pad)}  ${l.value}`)].join('\n');
+        ...st.system.map(l => `  ${l.label}: ${l.value}`)].join('\n');
     } catch (err) {
       v.textContent = statusText() + '\n\n' + t('st-error', { error: String(err && err.message ? err.message : err) });
     }
@@ -853,6 +889,7 @@
     if (i < 0) return; /* instalado después de abrir la app: no hay datos de él */
     Object.assign(D.games[i], { running: true, pids: e.pids });
     const a = e.action || {};
+    if ((a.kind === 'turbo' || a.kind === 'profile') && blockedByMeasure()) return;
     if (a.kind === 'turbo') { startTurbo(i, a.retry); return; }
     const p = S.profiles[e.appid];
     if (a.kind !== 'profile' || !p) {
@@ -1200,6 +1237,10 @@
 
   document.addEventListener('click', e => {
     const t = e.target;
+    if (t.closest('[data-release],[data-limit],[data-cwok],[data-frz],[data-crash="restore"],'
+      + ['apply', 'undo-last', 'restore', 'launch-game'].map(id => `button[data-setting="${id}"]`).join()) && blockedByMeasure()) {
+      e.preventDefault(); return;
+    }
     const rel = t.closest('[data-release]'); if (rel) { e.preventDefault(); releaseRow(rel.dataset.release); return; }
     const lim = t.closest('[data-limit]'); if (lim) { e.preventDefault(); limitRow(lim.dataset.limit); return; }
     const lb = t.closest('[data-l]'); if (lb) { setLevel(+lb.dataset.l); return; }
@@ -1290,7 +1331,7 @@
     if (['thermal-alerts', 'thermal-alert-threshold', 'thermal-warn-threshold', 'fan-stop-alert'].includes(id)) S.alerts = {};
   });
 
-  document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); apply(); } }); /* shortcut-apply */
+  document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); if (!blockedByMeasure()) apply(); } }); /* shortcut-apply */
 
   /* ---------- Arranque ---------- */
   /* De momento el helper solo lee los sensores que piden admin; aplicar sigue sin conectar. */
