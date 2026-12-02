@@ -265,6 +265,7 @@ core-title = Núcleo físico { $core } · CPU lógica { $cpu }
 perf-none = con el juego abierto, «Medir» alterna capturas sin cambios (A) y con lo marcado aplicado (B) en la misma partida
 perf-unavailable = en este equipo no se pueden medir los FPS
 perf-need-game = Abre el juego antes de medir.
+perf-busy = Midiendo: espera a que termine o pulsa «Cancelar» antes de cambiar nada.
 perf-not-applied = No se aplicó nada: no hay B que comparar.
 perf-error = No se pudo medir: { $error }
 perf-done = Medición terminada: { $summary }

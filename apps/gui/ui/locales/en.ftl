@@ -265,6 +265,7 @@ core-title = Physical core { $core } · logical CPU { $cpu }
 perf-none = with the game open, «Measure» alternates captures without changes (A) and with the ticked changes applied (B) in the same session
 perf-unavailable = FPS cannot be measured on this computer
 perf-need-game = Open the game before measuring.
+perf-busy = Measuring: wait for it to finish or press “Cancel” before changing anything.
 perf-not-applied = Nothing was applied: there is no B to compare.
 perf-error = Could not measure: { $error }
 perf-done = Measurement finished: { $summary }

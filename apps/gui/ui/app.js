@@ -526,6 +526,13 @@
     p.rows = await api.benchSummary(p.a.map(x => x.stats), p.b.map(x => x.stats));
   }
 
+  /* Mientras «Medir» corre, nada más cambia el equipo: un cambio a mano, o el perfil o Turbo de un
+     juego recién abierto, contaminaría A o B. Avisa y devuelve true si hay que dejarlo. */
+  function blockedByMeasure() {
+    if (S.perfBusy) toast(t('perf-busy'));
+    return S.perfBusy;
+  }
+
   /* «Cancelar» (el propio botón de Medir mientras mide): corta la espera o la captura en curso;
      measure() restaura el equipo al salir. */
   function stopMeasure() {
@@ -876,6 +883,7 @@
     if (i < 0) return; /* instalado después de abrir la app: no hay datos de él */
     Object.assign(D.games[i], { running: true, pids: e.pids });
     const a = e.action || {};
+    if ((a.kind === 'turbo' || a.kind === 'profile') && blockedByMeasure()) return;
     if (a.kind === 'turbo') { startTurbo(i, a.retry); return; }
     const p = S.profiles[e.appid];
     if (a.kind !== 'profile' || !p) {
@@ -1223,6 +1231,10 @@
 
   document.addEventListener('click', e => {
     const t = e.target;
+    if (t.closest('[data-release],[data-limit],[data-cwok],[data-frz],[data-crash="restore"],'
+      + ['apply', 'undo-last', 'restore', 'launch-game'].map(id => `button[data-setting="${id}"]`).join()) && blockedByMeasure()) {
+      e.preventDefault(); return;
+    }
     const rel = t.closest('[data-release]'); if (rel) { e.preventDefault(); releaseRow(rel.dataset.release); return; }
     const lim = t.closest('[data-limit]'); if (lim) { e.preventDefault(); limitRow(lim.dataset.limit); return; }
     const lb = t.closest('[data-l]'); if (lb) { setLevel(+lb.dataset.l); return; }
@@ -1313,7 +1325,7 @@
     if (['thermal-alerts', 'thermal-alert-threshold', 'thermal-warn-threshold', 'fan-stop-alert'].includes(id)) S.alerts = {};
   });
 
-  document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); apply(); } }); /* shortcut-apply */
+  document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); if (!blockedByMeasure()) apply(); } }); /* shortcut-apply */
 
   /* ---------- Arranque ---------- */
   /* De momento el helper solo lee los sensores que piden admin; aplicar sigue sin conectar. */
