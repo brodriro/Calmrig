@@ -44,6 +44,8 @@ nvml-wrapper = "0.13"
 # GUI (Tauri 2 estable; la 3 aún es alpha).
 tauri = { version = "2.12", features = ["tray-icon"] }
 tauri-build = "2.7"
+# Icono de Windows de la CLI y el helper (la misma que ya usa tauri-build).
+tauri-winres = "0.3.7"
 # Notificaciones del sistema para las alertas térmicas (It3.6), plugin oficial.
 tauri-plugin-notification = "2.8"
 tauri-plugin-single-instance = "2.5"

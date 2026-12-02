@@ -29,5 +29,8 @@ tracing-subscriber.workspace = true
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 ctrlc.workspace = true
 
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres.workspace = true
+
 [lints]
 workspace = true

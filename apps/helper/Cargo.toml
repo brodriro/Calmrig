@@ -23,5 +23,8 @@ calmrig-rules.workspace = true
 [target.'cfg(windows)'.dependencies]
 calmrig-steam.workspace = true
 
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres.workspace = true
+
 [lints]
 workspace = true

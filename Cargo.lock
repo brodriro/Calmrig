@@ -466,6 +466,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "serde_json",
+ "tauri-winres",
  "tracing",
  "tracing-subscriber",
 ]
@@ -533,6 +534,7 @@ dependencies = [
  "calmrig-rules",
  "calmrig-steam",
  "clap",
+ "tauri-winres",
 ]
 
 [[package]]
