@@ -65,8 +65,10 @@
   const effAct = p => (p.action === 'kill' && (S.level < 3 || p.risk !== 'low') ? 'suspend' : p.action);
   /* SETTINGS §4.3 y P12: lo que pide admin lleva candado mientras no haya helper elevado. */
   const locked = p => p.locked && !S.admin;
-  const fmt = bytes => (bytes >= GB ? (bytes / GB).toFixed(1) + ' GB' : Math.round(bytes / MB) + ' MB');
-  const gb = bytes => `${Math.round(bytes / GB * 10) / 10} GB`;
+  /* Un decimal con el separador del idioma de la UI. */
+  const num = v => v.toLocaleString(I18N.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const fmt = bytes => (bytes >= GB ? num(bytes / GB) + ' GB' : Math.round(bytes / MB) + ' MB');
+  const gb = bytes => `${(Math.round(bytes / GB * 10) / 10).toLocaleString(I18N.lang)} GB`;
   const avail = id => D.available.includes(id);
 
   function toast(msg, ms = 3200) {
@@ -137,7 +139,7 @@
   const rowBtn = p => (p.limited
     ? ` <button class="btn rowAct" data-release="${esc(p.id)}" data-setting="process-release" title="${t('row-release-title')}">${t('row-release')}</button>`
     : S.released.includes(p.id) ? ` <button class="btn rowAct" data-limit="${esc(p.id)}" data-setting="process-release" title="${t('row-limit-title')}">${t('row-limit')}</button>` : '');
-  const rowHTML = (p, i) => `<label class="p prow ${S.chk[i] ? '' : 'off'} ${locked(p) ? 'lk' : ''}" title="${esc(p.desc)}"><input type="checkbox" data-i="${i}" ${S.chk[i] ? 'checked' : ''} ${locked(p) ? 'disabled' : ''}><span class="n"><b>${esc(p.name)}</b>${lockBadge(p)}${p.limited ? ` <span class="badge r2">${t('row-limited')}</span>` : ''}<i>${esc(p.desc)}</i></span><span class="r">${actBadge(p)} ${p.ramBytes ? fmt(p.ramBytes) : '—'} · ${p.cpu == null ? '— CPU' : p.cpu.toFixed(1) + '%'}${riskBadge(p)}${rowBtn(p)}</span></label>`;
+  const rowHTML = (p, i) => `<label class="p prow ${S.chk[i] ? '' : 'off'} ${locked(p) ? 'lk' : ''}" title="${esc(p.desc)}"><input type="checkbox" data-i="${i}" ${S.chk[i] ? 'checked' : ''} ${locked(p) ? 'disabled' : ''}><span class="n"><b>${esc(p.name)}</b>${lockBadge(p)}${p.limited ? ` <span class="badge r2">${t('row-limited')}</span>` : ''}<i>${esc(p.desc)}</i></span><span class="r">${actBadge(p)} ${p.ramBytes ? fmt(p.ramBytes) : '—'} · ${p.cpu == null ? '— CPU' : num(p.cpu) + '%'}${riskBadge(p)}${rowBtn(p)}</span></label>`;
   const catHTML = c => `<div class="cat">${CAT[c]}<span class="sp"></span><button class="lnk" data-setting="process-category-bulk" data-c="${c}" data-v="1">${t('bulk-all')}</button><button class="lnk" data-setting="process-category-bulk" data-c="${c}" data-v="0">${t('bulk-none')}</button></div>`;
   const lockHTML = l => `<div class="p lk" data-setting="protected-processes"><span>🔒</span><span class="n"><b>${esc(l.name)}</b><i>${esc(l.why)} · ${t('prot-never')}</i></span><span class="r"><span class="badge r0">${t('prot-badge')}</span></span></div>`;
   const stHTML = (s, i, dis) => `<label class="p ${dis ? 'dis' : ''}"><input type="checkbox" data-s="${i}" ${S.stc[i] ? 'checked' : ''} ${dis ? 'disabled' : ''}><span class="n"><b>${esc(s.name)}</b><span class="src">${esc(s.source)}</span><i>${esc(s.why)}${dis ? ' · ' + t('steam-needs-overlay-off') : ''}</i></span><span></span></label>`;
@@ -199,7 +201,7 @@
     let n = 0, ram = 0, cpu = 0;
     D.processes.forEach((p, i) => { if (S.chk[i]) { n++; ram += p.ramBytes; cpu += p.cpu || 0; } });
     /* impact-estimate: solo RAM y CPU, nunca cifras de FPS (PLAN §6). */
-    DS('impact-estimate').forEach(e => { e.innerHTML = t('impact', { ram: `<b>${fmt(ram)}</b>`, cpu: `<b>${cpu.toFixed(1)} %</b>`, n }); });
+    DS('impact-estimate').forEach(e => { e.innerHTML = t('impact', { ram: `<b>${fmt(ram)}</b>`, cpu: `<b>${num(cpu)} %</b>`, n }); });
     setText('.pm', t('checked-of', { n, total: D.processes.length }));
     setText('.stm', t('steam-recs-of', { n: S.stc.filter(Boolean).length, total: D.steamRecs.length }));
   }
@@ -262,7 +264,7 @@
     try { m = k && JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { m = null; }
     const date = m && new Date(m.at).toLocaleDateString(I18N.lang);
     const line = !m ? t('hw-bound-none')
-      : m.bound === 'cpu' || m.bound === 'gpu' ? t('hw-bound-' + m.bound, { date, cpu: m.cpu.toFixed(1), gpu: m.gpu.toFixed(1) })
+      : m.bound === 'cpu' || m.bound === 'gpu' ? t('hw-bound-' + m.bound, { date, cpu: num(m.cpu), gpu: num(m.gpu) })
       : t('hw-bound-unknown', { date });
     DS('hardware-profile').forEach(e => { e.innerHTML = `${S.hw}<br><span class="bn">${esc(line)}</span>`; });
   }
@@ -380,7 +382,7 @@
   /* perf-metric: qué campo de las estadísticas se dibuja, cómo se escribe y si más es mejor. */
   const PERF_METRIC = {
     fps: { key: 'avgFps', fmt: v => `${Math.round(v)} FPS`, up: true },
-    frametime: { key: 'avgFrametimeMs', fmt: v => `${v.toFixed(1)} ms`, up: false },
+    frametime: { key: 'avgFrametimeMs', fmt: v => `${num(v)} ms`, up: false },
     low1: { key: 'low1Fps', fmt: v => `${Math.round(v)} FPS`, up: true },
   };
   const perfMetric = () => PERF_METRIC[$('[data-setting="perf-metric"] .on')?.dataset.m] || PERF_METRIC.frametime;
@@ -420,7 +422,6 @@
      concluye: nunca se rellena con 0. */
   const PERF_ROWS = { avgFps: 'perf-st-avg', low1Fps: 'perf-st-low1', low01Fps: 'perf-st-low01', avgFrametimeMs: 'perf-st-frametime', stutters: 'perf-st-stutters', avgCpuBusyMs: 'perf-st-cpu', avgGpuBusyMs: 'perf-st-gpu' };
   const PERF_VERDICT = { Mejora: ['perf-v-mejora', 'ok'], Empeora: ['perf-v-empeora', 'bad'], DentroDelRuido: ['perf-v-ruido', ''] };
-  const num = v => v.toLocaleString(I18N.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const signed = v => (v >= 0 ? '+' : '') + num(v);
   function renderPerfStats(p) {
     const box = $('.pst'); if (!box) return;
@@ -451,7 +452,7 @@
    */
   function perfDiagnosis(p) {
     const m = p.last; if (!m) return '';
-    const st = m.stats, ms = v => v.toFixed(1), parts = [];
+    const st = m.stats, ms = num, parts = [];
     if (st.bound === 'cpu' || st.bound === 'gpu') parts.push(t('perf-diag-' + st.bound, { cpu: ms(st.avgCpuBusyMs), gpu: ms(st.avgGpuBusyMs) }));
     else if (st.avgCpuBusyMs != null && st.avgGpuBusyMs != null) parts.push(t('perf-diag-unknown-tie'));
     else parts.push(t(D.caps.fps === 'mangohud' ? 'perf-diag-unknown-mangohud' : 'perf-diag-unknown-missing'));
