@@ -157,6 +157,22 @@ when = { os = ["windows"], laptop = true, apps = ["OMEN Gaming Hub"] }
 source = "HP Tech Takes, «OMEN power states guide»"
 
 [[recommendation]]
+id = "acer-nitrosense-cooling"
+title = "Acer NitroSense: ventiladores"
+steps = [
+    "Abre NitroSense (tecla NitroSense) → Fan Control: CoolBoost sube la velocidad máxima de los ventiladores para refrigerar más con uso intenso.",
+    "Los ventiladores tienen tres niveles: Auto (por defecto), Max y Custom. Las funciones cambian según el modelo.",
+]
+title_en = "Acer NitroSense: fans"
+steps_en = [
+    "Open NitroSense (NitroSense key) → Fan Control: CoolBoost raises the maximum fan speed for more cooling during heavy use.",
+    "The fans have three levels: Auto (default), Max and Custom. Functions vary by model.",
+]
+when = { os = ["windows"], laptop = true, apps = ["NitroSense"] }
+# global-download.acer.com, manual de usuario del Nitro AN515-55, «NitroSense», págs. 43-46.
+source = "Acer, manual de usuario del Nitro AN515-55 («NitroSense»)"
+
+[[recommendation]]
 id = "dell-alienware-thermal-mode"
 title = "Alienware Command Center: modo térmico"
 steps = [

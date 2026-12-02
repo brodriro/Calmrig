@@ -475,6 +475,11 @@ description = \"x\"
             oem(&["Alienware Command Center Suite"], Some(true)),
             ["dell-alienware-thermal-mode"]
         );
+        // El nombre instalado real que se ha visto (2026-11-30).
+        assert_eq!(
+            oem(&["NitroSense_V31"], Some(true)),
+            ["acer-nitrosense-cooling"]
+        );
         // Sobremesa o sin saber si es portátil: nada (P15).
         assert!(oem(&["MSI Center"], Some(false)).is_empty());
         assert!(oem(&["MSI Center"], None).is_empty());
@@ -500,7 +505,7 @@ when = { apps = [\" \"] }
         use framerush_core::recommendations_for;
         use framerush_device::samples;
         let recs = recommendations().unwrap();
-        assert_eq!(recs.len(), 12);
+        assert_eq!(recs.len(), 13);
         let mut d = samples::hybrid_laptop();
         d.os = framerush_platform::Os::Windows;
         d.laptop = Some(true);
