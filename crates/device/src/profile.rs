@@ -69,8 +69,10 @@ pub struct DeviceProfile {
     pub active_power_plan: Option<String>,
     /// Apps instaladas o en ejecución, con el nombre que da el SO.
     pub installed_apps: Vec<String>,
-    /// Estado de VBS/HVCI (Device Guard).
-    pub vbs_hvci_enabled: Option<bool>,
+    /// Si VBS (Device Guard) está en ejecución.
+    pub vbs_running: Option<bool>,
+    /// Si la integridad de memoria (HVCI) está en ejecución; VBS puede estarlo sin ella.
+    pub hvci_running: Option<bool>,
     /// Si Windows Hello tiene ESS activo, que mantiene VBS en marcha.
     pub hello_ess_enabled: Option<bool>,
     /// Si la GPU y el driver admiten HAGS.
@@ -103,7 +105,8 @@ impl DeviceProfile {
             power_plans: vec![],
             active_power_plan: None,
             installed_apps: vec![],
-            vbs_hvci_enabled: None,
+            vbs_running: None,
+            hvci_running: None,
             hello_ess_enabled: None,
             hags_supported: None,
             antivirus: vec![],

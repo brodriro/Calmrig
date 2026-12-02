@@ -328,6 +328,17 @@ pub(super) fn vbs_running() -> Result<Option<bool>> {
     .map(|status| status.flatten().map(|s| s == 2))
 }
 
+/// Si la integridad de memoria (HVCI) está en ejecución: `SecurityServicesRunning` contiene 2
+/// (Microsoft Learn, "Enable memory integrity"). `None` si no existe la clase o la propiedad.
+pub(super) fn hvci_running() -> Result<Option<bool>> {
+    wmi::first(
+        r"ROOT\Microsoft\Windows\DeviceGuard",
+        "SELECT SecurityServicesRunning FROM Win32_DeviceGuard",
+        |o| wmi::u32s(o, "SecurityServicesRunning"),
+    )
+    .map(|services| services.flatten().map(|s| s.contains(&2)))
+}
+
 /// ESS de Windows Hello: `Scenarios\WindowsHello\Enabled` de Device Guard (1 = activo). Sin
 /// el valor no se sabe (`None`). Ver PLAN.md §6, «Por verificar».
 pub(super) fn hello_ess_enabled() -> Result<Option<bool>> {
@@ -446,7 +457,12 @@ mod tests {
         assert!(build.parse::<u32>().is_ok(), "{build}");
         assert!(manufacturer().unwrap().is_some());
         laptop().unwrap();
-        vbs_running().unwrap();
+        let vbs = vbs_running().unwrap();
+        let hvci = hvci_running().unwrap();
+        println!("VBS {vbs:?}, HVCI {hvci:?}");
+        // Con VBS legible también lo es la lista de servicios, y HVCI no funciona sin VBS.
+        assert_eq!(hvci.is_some(), vbs.is_some());
+        assert!(hvci != Some(true) || vbs == Some(true));
         hello_ess_enabled().unwrap();
         hags_supported().unwrap();
         // Windows Server (la CI) no tiene Security Center: ahí basta con que no reviente.

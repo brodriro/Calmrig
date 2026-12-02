@@ -113,6 +113,10 @@ impl Inventory for LinuxPlatform {
         Ok(None)
     }
 
+    fn hvci_running(&self) -> Result<Option<bool>> {
+        Ok(None)
+    }
+
     fn hello_ess_enabled(&self) -> Result<Option<bool>> {
         Ok(None)
     }

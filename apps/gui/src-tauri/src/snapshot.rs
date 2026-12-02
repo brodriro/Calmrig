@@ -509,7 +509,7 @@ fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
         }),
         battery_warning: defaults::battery_warning(d),
         power,
-        vbs_active: d.vbs_hvci_enabled,
+        vbs_active: d.vbs_running,
         hags_supported: d.hags_supported,
         windows11: d.windows_11,
         antivirus: d.antivirus.clone(),

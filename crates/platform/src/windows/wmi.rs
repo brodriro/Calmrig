@@ -17,8 +17,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
 use windows::Win32::System::Variant::{
-    InitVariantFromStringArray, VARIANT, VT_I4, VariantClear, VariantToStringAlloc,
-    VariantToStringArrayAlloc, VariantToUInt32,
+    InitVariantFromStringArray, VARIANT, VT_I4, VariantClear, VariantToInt32ArrayAlloc,
+    VariantToStringAlloc, VariantToStringArrayAlloc, VariantToUInt32,
 };
 use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WBEM_E_ACCESS_DENIED, WBEM_FLAG_FORWARD_ONLY,
@@ -122,6 +122,27 @@ pub(super) fn u32(obj: &IWbemClassObject, name: &str) -> Result<Option<u32>> {
     let v = get(obj, name)?;
     // SAFETY: `v.0` es un VARIANT válido.
     Ok(unsafe { VariantToUInt32(&v.0) }.ok())
+}
+
+/// Lista de números de la propiedad (`uint32[]`), o `None` si es nula. WMI la da como VT_I4 (mismos
+/// 32 bits), que `VariantToUInt32ArrayAlloc` rechaza.
+pub(super) fn u32s(obj: &IWbemClassObject, name: &str) -> Result<Option<Vec<u32>>> {
+    let v = get(obj, name)?;
+    let mut raw: *mut i32 = std::ptr::null_mut();
+    let mut count = 0u32;
+    // SAFETY: `v.0` es un VARIANT válido; el sistema reserva el vector con CoTaskMemAlloc
+    // (documentado) y aquí se libera después de copiarlo.
+    if unsafe { VariantToInt32ArrayAlloc(&v.0, &mut raw, &mut count) }.is_err() || raw.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: `raw` no es nulo y tiene `count` números.
+    let out = unsafe { std::slice::from_raw_parts(raw, count as usize) }
+        .iter()
+        .map(|n| *n as u32)
+        .collect();
+    // SAFETY: el vector se reservó con CoTaskMemAlloc y ya se copió.
+    unsafe { CoTaskMemFree(Some(raw.cast())) };
+    Ok(Some(out))
 }
 
 /// Primera fila de `query` en `namespace`, leída con `read`; `None` si no hay filas. Para

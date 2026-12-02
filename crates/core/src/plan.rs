@@ -332,7 +332,7 @@ pub fn plan(
         .copied()
         .filter(|t| level.includes(tweak_min_level(*t)))
         // Solo se ofrece si VBS está en marcha: si no, no hay nada que apagar.
-        .filter(|t| *t != Tweak::VbsHvciOff || device.vbs_hvci_enabled == Some(true))
+        .filter(|t| *t != Tweak::VbsHvciOff || device.vbs_running == Some(true))
     {
         if !options.elevated && snapshot.admin_tweaks.contains(&t) {
             locked_tweaks.push(t);
@@ -911,7 +911,7 @@ mod tests {
     #[test]
     fn vbs_hvci_off_follows_vbs_state_and_p10() {
         let mut device = samples::hybrid_laptop();
-        device.vbs_hvci_enabled = Some(true);
+        device.vbs_running = Some(true);
         let elevated = PlanOptions {
             elevated: true,
             ..PlanOptions::default()
@@ -934,7 +934,7 @@ mod tests {
 
         // Sin VBS en marcha no hay nada que apagar.
         let mut off = device.clone();
-        off.vbs_hvci_enabled = Some(false);
+        off.vbs_running = Some(false);
         let p = plan(Level::Extremo, &clean, &[], &off, &elevated);
         assert!(p.tweaks.is_empty() && p.optional_tweaks.is_empty());
 

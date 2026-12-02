@@ -88,7 +88,7 @@ enum Command {
     /// Deshace toda la sesión (Restaurar).
     Revert,
     /// Vista Estado: lo que la sesión tiene aplicado, el valor actual de cada ajuste del
-    /// sistema, VBS/HVCI, plan de energía, Hz y config de los juegos. No toca el sistema.
+    /// sistema, VBS, HVCI, plan de energía, Hz y config de los juegos. No toca el sistema.
     Status {
         /// Salida en JSON (exportable).
         #[arg(long)]
@@ -1253,7 +1253,7 @@ fn print_device(device: &DeviceProfile) {
             bytes as f64 / f64::from(1u32 << 30)
         ));
     }
-    match device.vbs_hvci_enabled {
+    match device.vbs_running {
         Some(true) => system.push("VBS en ejecución".into()),
         Some(false) => system.push("VBS desactivado".into()),
         None => {}

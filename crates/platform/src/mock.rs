@@ -45,6 +45,7 @@ struct State {
     laptop: Option<bool>,
     total_memory: Option<u64>,
     vbs_running: Option<bool>,
+    hvci_running: Option<bool>,
     hello_ess: Option<bool>,
     installed_apps: Vec<String>,
     hags_supported: Option<bool>,
@@ -188,6 +189,11 @@ impl MockPlatform {
         s.manufacturer = manufacturer.map(str::to_owned);
         s.vbs_running = vbs_running;
         s.installed_apps = installed_apps.iter().map(|a| (*a).to_owned()).collect();
+    }
+
+    /// Define si HVCI está en ejecución ([`Inventory::hvci_running`]).
+    pub fn set_hvci_running(&self, running: Option<bool>) {
+        self.lock().hvci_running = running;
     }
 
     /// Define si Windows Hello tiene ESS activo ([`Inventory::hello_ess_enabled`]).
@@ -486,6 +492,10 @@ impl Inventory for MockPlatform {
 
     fn vbs_running(&self) -> Result<Option<bool>> {
         Ok(self.lock().vbs_running)
+    }
+
+    fn hvci_running(&self) -> Result<Option<bool>> {
+        Ok(self.lock().hvci_running)
     }
 
     fn hello_ess_enabled(&self) -> Result<Option<bool>> {

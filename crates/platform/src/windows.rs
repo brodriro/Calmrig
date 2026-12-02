@@ -851,6 +851,10 @@ impl Inventory for WindowsPlatform {
         inventory::vbs_running()
     }
 
+    fn hvci_running(&self) -> Result<Option<bool>> {
+        inventory::hvci_running()
+    }
+
     fn hello_ess_enabled(&self) -> Result<Option<bool>> {
         inventory::hello_ess_enabled()
     }
