@@ -9,7 +9,7 @@
 //!   PresentMon sobre el mismo juego (los nombres de sesión ya son distintos).
 //! - `framerush bench` y `framerush fps` también: mientras su aviso de la carpeta de datos
 //!   (`framerush_platform::BenchMark`) exista y su proceso siga vivo, el contador está en pausa
-//!   (`measuring`). Si no, la sesión continua cargaría la CPU solo en las capturas de `bench`
+//!   (`measuring-cli`). Si no, la sesión continua cargaría la CPU solo en las capturas de `bench`
 //!   que coincidieran con ella y sesgaría el A/B.
 //! - Sin admin ni el grupo «Performance Log Users», PresentMon falla con «access denied»: sin
 //!   helper abierto el contador se queda en «No disponible» con su motivo y no se reintenta ni
@@ -30,8 +30,8 @@ use std::sync::{Arc, Mutex};
 #[serde(rename_all = "camelCase")]
 pub struct FpsEvent {
     fps: Option<u32>,
-    /// `no-game`, `no-presentmon`, `needs-admin`, `no-mangohud-log`, `measuring`, `starting`,
-    /// `no-frames` o `error`; `null` con `fps`.
+    /// `no-game`, `no-presentmon`, `needs-admin`, `no-mangohud-log`, `measuring` («Medir»),
+    /// `measuring-cli` (`bench` o `fps`), `starting`, `no-frames` o `error`; `null` con `fps`.
     reason: Option<&'static str>,
     /// Detalle de `error`, en el idioma de la UI.
     error: Option<String>,
@@ -139,6 +139,13 @@ pub fn spawn(app: tauri::AppHandle, live: LiveFps) {
         loop {
             std::thread::sleep(imp::TICK);
             let event = imp::tick(&app, &live.0, &mut idle);
+            // Al log, solo los cambios de motivo: sin ellos no se sabe por qué no hubo FPS.
+            if last.as_ref().map(|l| l.reason) != Some(event.reason) {
+                tracing::info!(
+                    reason = event.reason.unwrap_or("fps"),
+                    "FPS en vivo: estado"
+                );
+            }
             // Los motivos solo se emiten al cambiar; los FPS, siempre.
             if event.fps.is_some() || last.as_ref() != Some(&event) {
                 let _ = app.emit("fps", &event);
@@ -204,9 +211,13 @@ mod imp {
         let Ok(mut session) = shared.session.lock() else {
             return FpsEvent::reason("no-game");
         };
-        if shared.paused.load(Ordering::SeqCst) > 0 || bench_running() {
+        if shared.paused.load(Ordering::SeqCst) > 0 {
             session.take();
             return FpsEvent::reason("measuring");
+        }
+        if cli_measuring() {
+            session.take();
+            return FpsEvent::reason("measuring-cli");
         }
         let Some((appid, lang)) = follow else {
             session.take();
@@ -265,9 +276,9 @@ mod imp {
         event
     }
 
-    /// `framerush bench` está midiendo: su aviso existe y su proceso sigue vivo. Si `bench` murió
-    /// sin borrarlo, o no se puede comprobar, no cuenta (la GUI no se queda en pausa).
-    fn bench_running() -> bool {
+    /// `framerush bench` o `framerush fps` están midiendo: su aviso existe y su proceso sigue vivo.
+    /// Si murió sin borrarlo, o no se puede comprobar, no cuenta (la GUI no se queda en pausa).
+    fn cli_measuring() -> bool {
         framerush_platform::data_dir()
             .and_then(|dir| framerush_platform::bench_owner(&dir))
             .is_some_and(|bench| matches!(WindowsPlatform::new().is_same_process(&bench), Ok(true)))

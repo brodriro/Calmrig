@@ -243,6 +243,7 @@ fps-live-no-game = The selected game is not running.
 fps-live-no-presentmon = PresentMon is not installed next to FrameRush.
 fps-live-needs-admin = Live FPS needs admin or the Windows "Performance Log Users" group: press { $button }.
 fps-live-measuring = Paused while "Measure" captures.
+fps-live-measuring-cli = Paused while the command line measures (`framerush bench` or `framerush fps`).
 fps-live-starting = Starting to measure…
 fps-live-no-frames = The game presented no frames in the last second.
 fps-live-no-mangohud-log = MangoHud is not logging the game: launch it with `mangohud %command%` and set `output_folder` and `autostart_log=1` in MangoHud.conf.
