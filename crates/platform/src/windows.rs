@@ -19,6 +19,7 @@ mod cpus;
 mod defender;
 mod display;
 mod effects;
+mod etw;
 mod frozen;
 mod hardware;
 mod helper;

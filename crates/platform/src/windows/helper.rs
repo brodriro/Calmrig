@@ -630,7 +630,13 @@ fn listen(pipe: &str, parent: u32, sid: &str) -> Result<File> {
     Ok(File::from(server))
 }
 
-/// Termina este proceso cuando termine `parent` (también si aún no se ha conectado).
+/// Lo que se deja a [`serve`] para terminar solo cuando muere el cliente: al cerrarse el pipe
+/// suelta la medición en vivo, que cierra su sesión ETW. Salir antes la deja huérfana, y una
+/// sesión huérfana puede dejar sin fotogramas a las siguientes (visto el 2026-12-02).
+const EXIT_GRACE: Duration = Duration::from_secs(10);
+
+/// Termina este proceso cuando termine `parent` (también si aún no se ha conectado), como muy
+/// tarde [`EXIT_GRACE`] después.
 fn exit_with(parent: u32) -> Result<()> {
     // SAFETY: OpenProcess no toma punteros; devuelve un handle nuevo o null.
     let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, parent) };
@@ -641,6 +647,7 @@ fn exit_with(parent: u32) -> Result<()> {
     std::thread::spawn(move || {
         // SAFETY: `process` es un handle abierto con SYNCHRONIZE que vive en este hilo.
         unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) };
+        std::thread::sleep(EXIT_GRACE);
         std::process::exit(0);
     });
     Ok(())
