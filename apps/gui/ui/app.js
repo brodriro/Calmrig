@@ -401,6 +401,10 @@
     DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
     $('.perfNoise').hidden = !p.rows;
     renderPerfStats(p);
+    /* Por qué no terminó la última medición: el aviso de 8 s no se ve desde el juego. */
+    const fail = S.perfBusy || !p.fail ? '' : p.fail();
+    $('.perfFail').hidden = !fail;
+    setText('.perfFail', fail);
     const diag = S.perfBusy ? '' : perfDiagnosis(p);
     $('.perfDiag').hidden = !diag;
     setText('.perfDiag', diag);
@@ -598,12 +602,14 @@
     S.perfBusy = false; S.perfStop = false;
     btn.textContent = t('medir');
     followLive(); onFps(null);
+    const summary = () => perfSummary(perfMetric(), S.perf);
+    const failures = [];
+    if (error) failures.push(() => t('perf-error', { error: String(error && error.message ? error.message : error) }));
+    if (!restored) failures.push(() => t('perf-restore-failed'));
+    if (!failures.length && S.perf.b.length < rounds) failures.push(() => t('perf-cancelled', { summary: summary() || t('perf-ab-none') }));
+    S.perf.fail = failures.length ? () => failures.map(f => f()).join(' ') : null;
     renderPerf();
-    const summary = perfSummary(perfMetric(), S.perf);
-    if (!restored) toast(t('perf-restore-failed'), 8000);
-    else if (error) toast(t('perf-error', { error: String(error && error.message ? error.message : error) }), 8000);
-    else if (S.perf.b.length < rounds) toast(t('perf-cancelled', { summary: summary || t('perf-ab-none') }), 8000);
-    else toast(t('perf-done', { summary }), 8000);
+    toast(S.perf.fail ? S.perf.fail() : t('perf-done', { summary: summary() }), 8000);
   }
 
   /* ---------- Sesión ---------- */
