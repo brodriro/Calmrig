@@ -645,9 +645,8 @@
       const applied = st.session.length
         ? st.session.map(l => '  ' + t('st-batch', { batch: l.batch, scope: scope[l.scope] || l.scope, state: state[l.status] || l.status, what: l.what }))
         : ['  ' + t('st-nothing')];
-      const pad = Math.max(...st.system.map(l => l.label.length), 0);
       v.textContent = [statusText(), '', t('st-applied'), ...applied, '', t('st-system'),
-        ...st.system.map(l => `  ${l.label.padEnd(pad)}  ${l.value}`)].join('\n');
+        ...st.system.map(l => `  ${l.label}: ${l.value}`)].join('\n');
     } catch (err) {
       v.textContent = statusText() + '\n\n' + t('st-error', { error: String(err && err.message ? err.message : err) });
     }
