@@ -5,7 +5,7 @@
 //! "Restaurar sesión anterior".
 
 use crate::{Lang, Scope};
-use framerush_platform::{DefenderExclusion, PowerPlan, Priority, SavedValue, Target, Tweak};
+use calmrig_platform::{DefenderExclusion, PowerPlan, Priority, SavedValue, Target, Tweak};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -306,7 +306,7 @@ impl JournalStore for FileStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_platform::StartTime;
+    use calmrig_platform::StartTime;
 
     fn sample() -> Journal {
         Journal {
@@ -330,7 +330,7 @@ mod tests {
     /// Un journal con solo números (anterior a los valores de texto) se sigue leyendo.
     #[test]
     fn saved_values_read_numbers_and_text() {
-        use framerush_platform::SavedData;
+        use calmrig_platform::SavedData;
         let json = r#"[{"location":"a","value":7},{"location":"b","value":"High"},{"location":"c","value":null}]"#;
         let saved: Vec<SavedValue> = serde_json::from_str(json).unwrap();
         assert_eq!(saved[0].value, Some(SavedData::Number(7)));
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn file_store_round_trips_and_clears() {
-        let dir = std::env::temp_dir().join(format!("framerush-journal-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-journal-{}", std::process::id()));
         let store = FileStore::new(dir.join("session.json"));
         assert_eq!(store.load().unwrap(), Journal::default());
         store.save(&sample()).unwrap();
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn corrupt_journal_is_an_error_not_an_empty_session() {
-        let dir = std::env::temp_dir().join(format!("framerush-corrupt-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-corrupt-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = FileStore::new(dir.join("session.json"));
         std::fs::write(store.path(), "{ no es json").unwrap();

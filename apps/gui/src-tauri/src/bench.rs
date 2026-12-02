@@ -1,8 +1,8 @@
-//! Resumen de «Medir» (`perf-measure`, It3.1) con el método de `framerush bench`: la UI alterna
+//! Resumen de «Medir» (`perf-measure`, It3.1) con el método de `calmrig bench`: la UI alterna
 //! capturas A (equipo restaurado) y B (lo marcado, aplicado) en la misma sesión del juego y aquí
 //! se compara cada métrica con su dispersión ([`compare`] o [`compare_lower`]).
 
-use framerush_core::{Comparison, compare, compare_lower};
+use calmrig_core::{Comparison, compare, compare_lower};
 use serde::{Deserialize, Serialize};
 
 /// Lo que se compara de una captura: los campos de `FrameStats` (en camelCase) que devuelve
@@ -70,7 +70,7 @@ pub fn summary(a: &[Sample], b: &[Sample]) -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_core::Verdict;
+    use calmrig_core::Verdict;
 
     fn sample(fps: f64, stutters: f64, cpu: Option<f64>) -> Sample {
         Sample {

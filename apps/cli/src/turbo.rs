@@ -1,4 +1,4 @@
-//! `framerush turbo` (It5.2 en la CLI): lanza el juego de Steam si no está abierto, espera a que
+//! `calmrig turbo` (It5.2 en la CLI): lanza el juego de Steam si no está abierto, espera a que
 //! arranque, aplica el nivel con cerrar → congelar (P6), congela cada `--rescan` las instancias
 //! nuevas y, al cerrarse el juego o con Ctrl+C, deshace lo de sesión o solo reanuda lo
 //! congelado (`--no-auto-revert`, P5). Una sola plataforma para toda la sesión: el helper
@@ -9,9 +9,9 @@ use super::{
     platform_for, print_report, run_on,
 };
 use anyhow::{Context, Result, bail};
+use calmrig_core::{Action, ApplyRequest, PlanItem, Report, game_running, is_protected};
+use calmrig_platform::{ProcessInfo, Target, scan_processes};
 use clap::Args;
-use framerush_core::{Action, ApplyRequest, PlanItem, Report, game_running, is_protected};
-use framerush_platform::{ProcessInfo, Target, scan_processes};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -30,7 +30,7 @@ pub(super) struct TurboArgs {
     /// apps de voz detectadas en el equipo.
     #[arg(long, value_delimiter = ',')]
     keep_alive: Option<Vec<String>>,
-    /// Al cerrar el juego solo reanuda lo congelado; el resto queda hasta `framerush revert`.
+    /// Al cerrar el juego solo reanuda lo congelado; el resto queda hasta `calmrig revert`.
     #[arg(long)]
     no_auto_revert: bool,
 }
@@ -39,19 +39,19 @@ pub(super) struct TurboArgs {
 struct SteamGame {
     appid: u32,
     name: String,
-    app: framerush_steam::App,
+    app: calmrig_steam::App,
 }
 
 fn steam_game(appid: Option<u32>) -> Result<SteamGame> {
-    let root = framerush_steam::locate()
+    let root = calmrig_steam::locate()
         .context("no se pudo leer Steam")?
         .context("Steam no está instalado")?;
-    let apps = framerush_steam::installed_apps(&root)
+    let apps = calmrig_steam::installed_apps(&root)
         .context("no se pudo leer la biblioteca de Steam")?
         .apps;
     let appid = match appid {
         Some(id) => id,
-        None => framerush_steam::running_app_id()
+        None => calmrig_steam::running_app_id()
             .context("no se pudo leer Steam")?
             .context("indica el juego con --appid (o ábrelo desde Steam)")?,
     };
@@ -68,7 +68,7 @@ fn steam_game(appid: Option<u32>) -> Result<SteamGame> {
 
 /// Procesos del juego en marcha, sin los protegidos.
 fn game_processes(game: &SteamGame, processes: &[ProcessInfo]) -> Vec<Target> {
-    framerush_steam::game_processes(&game.app, processes)
+    calmrig_steam::game_processes(&game.app, processes)
         .into_iter()
         .filter(|p| !is_protected(&p.name))
         .map(|p| p.target.clone())
@@ -162,7 +162,7 @@ pub(super) fn turbo(args: &TurboArgs) -> Result<()> {
     };
     print_report(&run_on(&platform, op)?);
     if args.no_auto_revert {
-        println!("Lo persistente y lo de sesión que no se congeló siguen: `framerush revert`.");
+        println!("Lo persistente y lo de sesión que no se congeló siguen: `calmrig revert`.");
     }
     Ok(())
 }
@@ -172,13 +172,13 @@ pub(super) fn turbo(args: &TurboArgs) -> Result<()> {
 fn wait_for_game(game: &SteamGame, stop: &AtomicBool) -> Result<bool> {
     let running = || -> Result<bool> {
         let processes = scan_processes().context("no se pudo listar los procesos")?;
-        let steam = framerush_steam::running_app_id().context("no se pudo leer Steam")?;
+        let steam = calmrig_steam::running_app_id().context("no se pudo leer Steam")?;
         Ok(steam == Some(game.appid) && !game_processes(game, &processes).is_empty())
     };
     if running()? {
         return Ok(true);
     }
-    framerush_platform::steam_launch(game.appid).context("no se pudo lanzar el juego")?;
+    calmrig_platform::steam_launch(game.appid).context("no se pudo lanzar el juego")?;
     println!(
         "Lanzando «{}» desde Steam; esperando a que arranque (Ctrl+C cancela sin tocar nada)…",
         game.name

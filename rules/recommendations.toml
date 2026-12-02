@@ -1,4 +1,4 @@
-# Recomendaciones manuales de FrameRush (`manual-recommendations`, PLAN.md It5.8): lo que
+# Recomendaciones manuales de Calmrig (`manual-recommendations`, PLAN.md It5.8): lo que
 # no se puede automatizar de forma segura. Cada una solo se muestra si el equipo cumple su
 # `when` (os, gpu_vendor, laptop, appid); un dato que no se pudo detectar no la cumple.
 # `title_en` y `steps_en` son la versión en inglés (la GUI en inglés); sin ellos se usa la española.

@@ -5,8 +5,8 @@
 //! ajuste no debe mostrarse (P15).
 
 use crate::Level;
-use framerush_device::{CoreKind, DeviceProfile, Gpu, Sourced};
-use framerush_platform::{Display, Os, PowerPlan};
+use calmrig_device::{CoreKind, DeviceProfile, Gpu, Sourced};
+use calmrig_platform::{Display, Os, PowerPlan};
 
 /// Fallback del umbral de alerta térmica (It6).
 pub const FALLBACK_ALERT_C: f32 = 85.0;
@@ -190,7 +190,7 @@ pub fn battery_warning(device: &DeviceProfile) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_device::samples;
+    use calmrig_device::samples;
 
     #[test]
     fn battery_warning_only_when_discharging() {

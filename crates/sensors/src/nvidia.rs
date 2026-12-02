@@ -8,7 +8,7 @@
 //!   tener ventilador propio de la GPU (`NotSupported`).
 
 use crate::{Kind, Label, Reading, Sensor, SensorError, SensorProvider};
-use framerush_platform::{Gpu, PciId};
+use calmrig_platform::{Gpu, PciId};
 use nvml_wrapper::Nvml;
 use nvml_wrapper::enum_wrappers::device::{TemperatureSensor, TemperatureThreshold};
 
@@ -138,7 +138,7 @@ impl SensorProvider for NvidiaGpus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_platform::GpuVendor;
+    use calmrig_platform::GpuVendor;
 
     /// Sin GPU NVIDIA (la CI) `open` falla y no hay nada que leer; con una, cada GPU tiene su
     /// sensor de temperatura.

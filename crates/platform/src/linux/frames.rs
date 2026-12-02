@@ -1,4 +1,4 @@
-//! Medición de FPS en Linux con los logs de MangoHud (PLAN.md It3.1). FrameRush no inyecta nada
+//! Medición de FPS en Linux con los logs de MangoHud (PLAN.md It3.1). Calmrig no inyecta nada
 //! en el juego: lee el CSV que MangoHud ya está escribiendo. Las fuentes del formato y de la
 //! configuración están en `crate::mangohud`.
 //!
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn reads_only_the_rows_added_after_the_start() {
-        let dir = std::env::temp_dir().join(format!("framerush-mangohud-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-mangohud-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("game_2026-11-30_10-00-00.csv");
         let before = "os,cpu\nLinux,x\nfps,frametime,elapsed\n100,10,10000000\n50,2";
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn the_live_log_gives_only_complete_new_rows() {
         use std::io::Write;
-        let dir = std::env::temp_dir().join(format!("framerush-live-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("game.csv");
         let header = "fps,frametime,elapsed\n";

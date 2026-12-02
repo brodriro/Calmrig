@@ -64,48 +64,48 @@ impl DisplayControl for LinuxPlatform {
     }
 }
 
-/// El inventario de Linux lo lee `framerush_device::linux` (sysfs y procfs). Lo que es de
+/// El inventario de Linux lo lee `calmrig_device::linux` (sysfs y procfs). Lo que es de
 /// Windows (VBS, ESS, HAGS, Defender, Security Center) no existe aquí.
 impl Inventory for LinuxPlatform {
     fn cpu(&self) -> Result<Option<Cpu>> {
         Err(PlatformError::Unsupported(
-            "CPU por Inventory (ver framerush_device::linux)",
+            "CPU por Inventory (ver calmrig_device::linux)",
         ))
     }
 
     fn gpus(&self) -> Result<Vec<Gpu>> {
         Err(PlatformError::Unsupported(
-            "GPU por Inventory (ver framerush_device::linux)",
+            "GPU por Inventory (ver calmrig_device::linux)",
         ))
     }
 
     fn battery(&self) -> Result<Option<Battery>> {
         Err(PlatformError::Unsupported(
-            "batería por Inventory (ver framerush_device::linux)",
+            "batería por Inventory (ver calmrig_device::linux)",
         ))
     }
 
     fn os_build(&self) -> Result<Option<String>> {
         Err(PlatformError::Unsupported(
-            "versión por Inventory (ver framerush_device::linux)",
+            "versión por Inventory (ver calmrig_device::linux)",
         ))
     }
 
     fn manufacturer(&self) -> Result<Option<String>> {
         Err(PlatformError::Unsupported(
-            "fabricante por Inventory (ver framerush_device::linux)",
+            "fabricante por Inventory (ver calmrig_device::linux)",
         ))
     }
 
     fn laptop(&self) -> Result<Option<bool>> {
         Err(PlatformError::Unsupported(
-            "chasis por Inventory (ver framerush_device::linux)",
+            "chasis por Inventory (ver calmrig_device::linux)",
         ))
     }
 
     fn total_memory(&self) -> Result<Option<u64>> {
         Err(PlatformError::Unsupported(
-            "memoria por Inventory (ver framerush_device::linux)",
+            "memoria por Inventory (ver calmrig_device::linux)",
         ))
     }
 
@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn game_files_round_trip_with_the_read_only_lock() {
-        let dir = std::env::temp_dir().join(format!("framerush-gamefiles-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-gamefiles-{}", std::process::id()));
         let path = dir.join("sub").join("video.txt");
         let p = LinuxPlatform::new();
         assert_eq!(p.read_game_file(&path).unwrap(), None);

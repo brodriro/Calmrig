@@ -1,8 +1,8 @@
-# Pide una versión de FrameRush que no existe.
+# Pide una versión de Calmrig que no existe.
 [pack]
 schema = 1
 version = 3
-min_framerush = "99.0.0"
+min_calmrig = "99.0.0"
 
 [[rule]]
 id = "onedrive"

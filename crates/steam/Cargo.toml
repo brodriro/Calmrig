@@ -1,6 +1,6 @@
 [package]
-name = "framerush-steam"
-description = "Detección de Steam, bibliotecas y juego en ejecución para FrameRush."
+name = "calmrig-steam"
+description = "Detección de Steam, bibliotecas y juego en ejecución para Calmrig."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-framerush-platform.workspace = true
+calmrig-platform.workspace = true
 keyvalues-parser.workspace = true
 thiserror.workspace = true

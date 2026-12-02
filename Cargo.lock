@@ -452,6 +452,134 @@ dependencies = [
 ]
 
 [[package]]
+name = "calmrig-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "calmrig-core",
+ "calmrig-device",
+ "calmrig-games",
+ "calmrig-platform",
+ "calmrig-rules",
+ "calmrig-sensors",
+ "calmrig-steam",
+ "clap",
+ "ctrlc",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "calmrig-core"
+version = "0.1.0"
+dependencies = [
+ "calmrig-device",
+ "calmrig-platform",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "calmrig-device"
+version = "0.1.0"
+dependencies = [
+ "calmrig-platform",
+ "serde",
+]
+
+[[package]]
+name = "calmrig-games"
+version = "0.1.0"
+dependencies = [
+ "calmrig-core",
+ "calmrig-device",
+ "calmrig-platform",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "calmrig-gui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "calmrig-core",
+ "calmrig-device",
+ "calmrig-games",
+ "calmrig-platform",
+ "calmrig-rules",
+ "calmrig-sensors",
+ "calmrig-steam",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "calmrig-helper"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "calmrig-core",
+ "calmrig-platform",
+ "calmrig-rules",
+ "calmrig-steam",
+ "clap",
+]
+
+[[package]]
+name = "calmrig-platform"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "thiserror 2.0.21",
+ "windows 0.61.3",
+ "windows-sys 0.61.2",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "calmrig-rules"
+version = "0.1.0"
+dependencies = [
+ "calmrig-core",
+ "calmrig-device",
+ "calmrig-platform",
+ "minisign-verify",
+ "serde",
+ "thiserror 2.0.21",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "calmrig-sensors"
+version = "0.1.0"
+dependencies = [
+ "calmrig-platform",
+ "nvml-wrapper",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "calmrig-steam"
+version = "0.1.0"
+dependencies = [
+ "calmrig-platform",
+ "keyvalues-parser",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "camino"
 version = "1.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1250,134 +1378,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
-]
-
-[[package]]
-name = "framerush-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "ctrlc",
- "framerush-core",
- "framerush-device",
- "framerush-games",
- "framerush-platform",
- "framerush-rules",
- "framerush-sensors",
- "framerush-steam",
- "serde_json",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "framerush-core"
-version = "0.1.0"
-dependencies = [
- "framerush-device",
- "framerush-platform",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "framerush-device"
-version = "0.1.0"
-dependencies = [
- "framerush-platform",
- "serde",
-]
-
-[[package]]
-name = "framerush-games"
-version = "0.1.0"
-dependencies = [
- "framerush-core",
- "framerush-device",
- "framerush-platform",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "framerush-gui"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "framerush-core",
- "framerush-device",
- "framerush-games",
- "framerush-platform",
- "framerush-rules",
- "framerush-sensors",
- "framerush-steam",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-notification",
- "tauri-plugin-single-instance",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "framerush-helper"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "framerush-core",
- "framerush-platform",
- "framerush-rules",
- "framerush-steam",
-]
-
-[[package]]
-name = "framerush-platform"
-version = "0.1.0"
-dependencies = [
- "libc",
- "serde",
- "serde_json",
- "sysinfo",
- "thiserror 2.0.21",
- "windows 0.61.3",
- "windows-sys 0.61.2",
- "zbus 5.19.0",
-]
-
-[[package]]
-name = "framerush-rules"
-version = "0.1.0"
-dependencies = [
- "framerush-core",
- "framerush-device",
- "framerush-platform",
- "minisign-verify",
- "serde",
- "thiserror 2.0.21",
- "toml 0.9.12+spec-1.1.0",
-]
-
-[[package]]
-name = "framerush-sensors"
-version = "0.1.0"
-dependencies = [
- "framerush-platform",
- "nvml-wrapper",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "framerush-steam"
-version = "0.1.0"
-dependencies = [
- "framerush-platform",
- "keyvalues-parser",
- "thiserror 2.0.21",
 ]
 
 [[package]]

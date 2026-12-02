@@ -1,6 +1,6 @@
 [package]
-name = "framerush-cli"
-description = "CLI de FrameRush: scan, plan, apply, revert, sensors y power."
+name = "calmrig-cli"
+description = "CLI de Calmrig: scan, plan, apply, revert, sensors y power."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,19 +8,19 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "framerush"
+name = "calmrig"
 path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-framerush-core.workspace = true
-framerush-device.workspace = true
-framerush-games.workspace = true
-framerush-platform.workspace = true
-framerush-rules.workspace = true
-framerush-sensors.workspace = true
-framerush-steam.workspace = true
+calmrig-core.workspace = true
+calmrig-device.workspace = true
+calmrig-games.workspace = true
+calmrig-platform.workspace = true
+calmrig-rules.workspace = true
+calmrig-sensors.workspace = true
+calmrig-steam.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

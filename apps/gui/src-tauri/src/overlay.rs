@@ -59,7 +59,7 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
     let quit_item = MenuItem::with_id(app, QUIT, "Salir", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("FrameRush")
+        .tooltip("Calmrig")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {

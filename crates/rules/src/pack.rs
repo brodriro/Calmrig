@@ -6,7 +6,7 @@
 //! ignora entero y quedan las embebidas: un paquete roto nunca deja la app sin reglas.
 
 use crate::{Problem, RulesError, embedded, merge, validate};
-use framerush_core::Rule;
+use calmrig_core::Rule;
 use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
 use std::fmt;
@@ -21,7 +21,7 @@ pub const PACK_FILE: &str = "rules-pack.toml";
 /// Vacía hasta que se genere la clave de las releases: mientras, todo paquete se ignora.
 const PACK_KEYS: &[&str] = &[];
 
-/// Versión del formato que entiende esta versión de FrameRush.
+/// Versión del formato que entiende esta versión de Calmrig.
 const SCHEMA: u32 = 1;
 
 #[derive(Debug, Deserialize)]
@@ -37,7 +37,7 @@ struct PackFile {
 struct Header {
     schema: u32,
     version: u64,
-    min_framerush: String,
+    min_calmrig: String,
 }
 
 /// Qué pasó con el paquete de reglas.
@@ -56,15 +56,15 @@ pub enum PackStatus {
 pub enum PackError {
     #[error("no se pudo leer {file}: {message}")]
     Io { file: String, message: String },
-    #[error("esta versión de FrameRush no trae ninguna clave para verificar paquetes")]
+    #[error("esta versión de Calmrig no trae ninguna clave para verificar paquetes")]
     NoKey,
-    #[error("la firma no es válida o no es de FrameRush")]
+    #[error("la firma no es válida o no es de Calmrig")]
     BadSignature,
     #[error("{0}")]
     Parse(String),
     #[error("formato {found} desconocido (esta versión entiende el {SCHEMA})")]
     Schema { found: u32 },
-    #[error("pide FrameRush {0} o posterior")]
+    #[error("pide Calmrig {0} o posterior")]
     TooNew(String),
     #[error("reglas inválidas: {}", .0.iter().map(Problem::to_string).collect::<Vec<_>>().join("; "))]
     Invalid(Vec<Problem>),
@@ -130,7 +130,7 @@ fn open(
     text: &[u8],
     sig: &str,
     keys: &[&str],
-    framerush: &str,
+    calmrig: &str,
 ) -> Result<(u64, Vec<Rule>), PackError> {
     if keys.is_empty() {
         return Err(PackError::NoKey);
@@ -149,11 +149,10 @@ fn open(
             found: file.pack.schema,
         });
     }
-    let needed = semver(&file.pack.min_framerush).ok_or_else(|| {
-        PackError::Parse(format!("min_framerush = {:?}", file.pack.min_framerush))
-    })?;
-    if semver(framerush).is_none_or(|have| have < needed) {
-        return Err(PackError::TooNew(file.pack.min_framerush));
+    let needed = semver(&file.pack.min_calmrig)
+        .ok_or_else(|| PackError::Parse(format!("min_calmrig = {:?}", file.pack.min_calmrig)))?;
+    if semver(calmrig).is_none_or(|have| have < needed) {
+        return Err(PackError::TooNew(file.pack.min_calmrig));
     }
     Ok((file.pack.version, file.rule))
 }
@@ -180,7 +179,7 @@ mod tests {
     }
 
     /// Clave de prueba de `tests/fixtures/rules-pack/test.pub`; solo firma esos archivos.
-    const TEST_KEY: &str = "RWQBAgMEBQYHCPxuP9fTuWhVmg7NMFyI19GW9Zbfmv0aABd2Bw7jKRSd";
+    const TEST_KEY: &str = "RWQBAgMEBQYHCFjTOjaoI+xP4322ZABe3ZTKCQqdAxzZfpHWjlte/RPO";
     /// Otra clave, que no firma los fixtures.
     const OTHER_KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
 
@@ -260,13 +259,13 @@ mod tests {
     fn no_pack_or_no_data_dir_means_embedded_rules() {
         let (rules, status) = installed(None).unwrap();
         assert_eq!((rules, status), (embedded().unwrap(), PackStatus::Absent));
-        let dir = std::env::temp_dir().join(format!("framerush-no-pack-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-no-pack-{}", std::process::id()));
         assert_eq!(installed(Some(&dir)).unwrap().1, PackStatus::Absent);
     }
 
     #[test]
     fn the_release_build_ignores_packs_until_it_has_a_key() {
-        let dir = std::env::temp_dir().join(format!("framerush-pack-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-pack-{}", std::process::id()));
         let pack = dir.join(PACK_DIR);
         std::fs::create_dir_all(&pack).unwrap();
         let (text, sig) = fixture!("good.toml");

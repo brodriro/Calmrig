@@ -7,8 +7,8 @@
 //!   cierra su sesión y pierde los fotogramas de entre medias.
 //! - «Medir» la pausa ([`LiveFps::pause`]) mientras captura, para no tener dos sesiones de
 //!   PresentMon sobre el mismo juego (los nombres de sesión ya son distintos).
-//! - `framerush bench` y `framerush fps` también: mientras su aviso de la carpeta de datos
-//!   (`framerush_platform::BenchMark`) exista y su proceso siga vivo, el contador está en pausa
+//! - `calmrig bench` y `calmrig fps` también: mientras su aviso de la carpeta de datos
+//!   (`calmrig_platform::BenchMark`) exista y su proceso siga vivo, el contador está en pausa
 //!   (`measuring-cli`). Si no, la sesión continua cargaría la CPU solo en las capturas de `bench`
 //!   que coincidieran con ella y sesgaría el A/B.
 //! - Sin admin ni el grupo «Performance Log Users», PresentMon falla con «access denied»: sin
@@ -19,7 +19,7 @@
 //! permisos especiales, y si MangoHud no registra el juego el motivo es `no-mangohud-log`. En
 //! macOS no se emite nada y la UI muestra «No disponible».
 
-use framerush_platform::{FrameSample, Lang};
+use calmrig_platform::{FrameSample, Lang};
 use serde::Serialize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -74,7 +74,7 @@ impl FpsEvent {
 /// fotogramas válidos.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn window_fps(frames: &[FrameSample]) -> Option<u32> {
-    framerush_core::sample_stats(frames).map(|s| s.avg_fps.round() as u32)
+    calmrig_core::sample_stats(frames).map(|s| s.avg_fps.round() as u32)
 }
 
 /// Estado compartido entre los comandos y el hilo del contador.
@@ -161,8 +161,8 @@ pub fn spawn(_app: tauri::AppHandle, _live: LiveFps) {}
 /// El proceso del juego `appid` que se mide: como en «Medir», el que más memoria usa de los de
 /// su carpeta.
 #[cfg(any(windows, target_os = "linux"))]
-fn game_process(appid: u32, lang: Lang) -> Option<framerush_platform::Target> {
-    let processes = framerush_platform::scan_processes().ok()?;
+fn game_process(appid: u32, lang: Lang) -> Option<calmrig_platform::Target> {
+    let processes = calmrig_platform::scan_processes().ok()?;
     let targets = crate::snapshot::game_targets(appid, &processes, lang).ok()?;
     processes
         .iter()
@@ -174,7 +174,7 @@ fn game_process(appid: u32, lang: Lang) -> Option<framerush_platform::Target> {
 #[cfg(windows)]
 mod imp {
     use super::{FpsEvent, Shared, game_process};
-    use framerush_platform::{LiveFrames, PlatformError, ProcessControl, Target, WindowsPlatform};
+    use calmrig_platform::{LiveFrames, PlatformError, ProcessControl, Target, WindowsPlatform};
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
     use tauri::{AppHandle, Manager};
@@ -276,16 +276,16 @@ mod imp {
         event
     }
 
-    /// `framerush bench` o `framerush fps` están midiendo: su aviso existe y su proceso sigue vivo.
+    /// `calmrig bench` o `calmrig fps` están midiendo: su aviso existe y su proceso sigue vivo.
     /// Si murió sin borrarlo, o no se puede comprobar, no cuenta (la GUI no se queda en pausa).
     fn cli_measuring() -> bool {
-        framerush_platform::data_dir()
-            .and_then(|dir| framerush_platform::bench_owner(&dir))
+        calmrig_platform::data_dir()
+            .and_then(|dir| calmrig_platform::bench_owner(&dir))
             .is_some_and(|bench| matches!(WindowsPlatform::new().is_same_process(&bench), Ok(true)))
     }
 
     /// Los FPS de la última ventana de la sesión y si sigue abierta.
-    fn read(s: &mut Session, idle: &mut Idle, lang: framerush_platform::Lang) -> (FpsEvent, bool) {
+    fn read(s: &mut Session, idle: &mut Idle, lang: calmrig_platform::Lang) -> (FpsEvent, bool) {
         if s.checked.elapsed() >= CHECK_EVERY {
             s.checked = Instant::now();
             // Sin admin, `--terminate_on_proc_exit` puede no ver salir al proceso (aviso de
@@ -319,7 +319,7 @@ mod imp {
         e: PlatformError,
         target: Target,
         idle: &mut Idle,
-        lang: framerush_platform::Lang,
+        lang: calmrig_platform::Lang,
     ) -> FpsEvent {
         if let PlatformError::AccessDenied(_) = e {
             tracing::info!(pid = target.pid, "FPS en vivo: sin permiso para PresentMon");
@@ -335,7 +335,7 @@ mod imp {
 #[cfg(target_os = "linux")]
 mod imp {
     use super::{FpsEvent, Shared, game_process};
-    use framerush_platform::{LinuxPlatform, LiveLog, PlatformError, Target};
+    use calmrig_platform::{LinuxPlatform, LiveLog, PlatformError, Target};
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
     use tauri::AppHandle;
@@ -406,7 +406,7 @@ mod imp {
         target: &Target,
         session: &mut Option<Session>,
         idle: &mut Idle,
-        lang: framerush_platform::Lang,
+        lang: calmrig_platform::Lang,
     ) -> FpsEvent {
         match LinuxPlatform::new().live_frames(target) {
             Ok(log) => {
@@ -429,7 +429,7 @@ mod imp {
     }
 
     /// Los FPS de la última ventana del log y si se sigue leyendo.
-    fn read(s: &mut Session, idle: &mut Idle, lang: framerush_platform::Lang) -> (FpsEvent, bool) {
+    fn read(s: &mut Session, idle: &mut Idle, lang: calmrig_platform::Lang) -> (FpsEvent, bool) {
         match s.log.take() {
             Ok(Some(frames)) if frames.is_empty() && !s.got_frames => {
                 s.empty_ticks += 1;
@@ -454,7 +454,7 @@ mod imp {
         }
     }
 
-    fn failed(e: PlatformError, idle: &mut Idle, lang: framerush_platform::Lang) -> FpsEvent {
+    fn failed(e: PlatformError, idle: &mut Idle, lang: calmrig_platform::Lang) -> FpsEvent {
         tracing::warn!(error = %e, "FPS en vivo: no se pudo leer el log de MangoHud");
         idle.next = Some(Instant::now() + RETRY_AFTER);
         FpsEvent::error(e.message(lang))

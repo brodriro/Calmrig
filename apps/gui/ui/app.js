@@ -1,15 +1,15 @@
 /*
- * FrameRush GUI (diseño final: design/v3-overlay-compact.html).
+ * Calmrig GUI (diseño final: design/v3-overlay-compact.html).
  * Ids de data-setting, valores y defaults: design/SETTINGS.md. Reglas de comportamiento: SETTINGS.md §4 y §6.
- * Todo lo que depende del equipo llega en el snapshot de FrameRushApi.load() (R8); aquí solo hay
+ * Todo lo que depende del equipo llega en el snapshot de CalmrigApi.load() (R8); aquí solo hay
  * textos de la interfaz y reglas del plan. Lo que el snapshot no trae se oculta o se muestra
  * como "No disponible": nunca se rellena.
  */
 (async function () {
   'use strict';
 
-  const api = window.FrameRushApi;
-  const I18N = window.FrameRushI18n;
+  const api = window.CalmrigApi;
+  const I18N = window.CalmrigI18n;
   /* Sin los textos la app sigue: t() devuelve el id (se ve qué falta, no se inventa). */
   try { await I18N.ready; } catch (err) { console.error('i18n:', err); }
   const t = I18N.t;
@@ -32,7 +32,7 @@
   const RISK = { low: [t('risk-low'), 1], medium: [t('risk-medium'), 2], high: [t('risk-high'), 3] };
   const LV = { normal: 1, agresivo: 2, extremo: 3 };
   const LV_NAME = ['', t('level-normal'), t('level-agresivo'), t('level-extremo')];
-  /* Lo que hace cada nivel depende del SO: en Linux no hay «FrameRush Max», Hz, HAGS ni VBS. */
+  /* Lo que hace cada nivel depende del SO: en Linux no hay «Calmrig Max», Hz, HAGS ni VBS. */
   const lvNote = l => t(`level-note-${['', 'normal', 'agresivo', 'extremo'][l]}${D.os === 'lin' ? '-lin' : ''}`);
   const DEFAULT_LEVEL = 2; /* Agresivo (PLAN §3, valores por defecto) */
   /* Ajustes que requieren reinicio (SETTINGS §4.7). */
@@ -44,7 +44,7 @@
   const GPU_NOTE = { write: t('gpu-note-write'), info: t('gpu-note-info') };
   const POWER_BACKEND = { win: t('power-backend-win'), lin: 'power-profiles-daemon', mac: 'pmset' };
   /* Motivo de cada protegido (core::ProtectedReason). */
-  const PROT_WHY = { os_critical: t('prot-os-critical'), compositor: t('prot-compositor'), audio: t('prot-audio'), gpu_driver: t('prot-gpu-driver'), anti_cheat: t('prot-anti-cheat'), self_app: 'FrameRush' };
+  const PROT_WHY = { os_critical: t('prot-os-critical'), compositor: t('prot-compositor'), audio: t('prot-audio'), gpu_driver: t('prot-gpu-driver'), anti_cheat: t('prot-anti-cheat'), self_app: 'Calmrig' };
   /* Ajustes con backend: se ocultan si el snapshot no los trae en `available` (P15). */
   const BACKEND_IDS = ['game-dvr-off', 'windows-game-mode', 'notifications-off', 'visual-effects-performance', 'uwp-background-off',
     'scheduler-foreground-boost', 'power-throttling-off', 'mmcss-games', 'defender-exclusions', 'hags', 'vbs-hvci-off', 'cstates-off', 'cpu-boost-off',
@@ -219,7 +219,7 @@
     });
     setText('.pwrCur', o.current == null ? t('power-current-unknown') : o.plans[o.current]);
     const custom = D.caps.windows && active('custom-power-plan');
-    /* cstates-off y cpu-boost-off van dentro de «FrameRush Max»: sin ese plan no hay dónde ponerlos. */
+    /* cstates-off y cpu-boost-off van dentro de «Calmrig Max»: sin ese plan no hay dónde ponerlos. */
     ['cstates-off', 'cpu-boost-off'].forEach(id => DS(id).forEach(x => { x.disabled = !custom; }));
     $$('.cstNote').forEach(e => { e.hidden = custom; });
     const what = custom ? t('power-will-custom', { base: o.plans[S.plan] ?? t('power-current-plan') })
@@ -251,7 +251,7 @@
    * última captura de «Medir» de este juego (`Bound::of`, la misma regla que el diagnóstico). No
    * se adivina con núcleos, VRAM o resolución: sin medición, «desconocido».
    */
-  const BOUND_KEY = 'framerush.bound.';
+  const BOUND_KEY = 'calmrig.bound.';
   const boundKey = g => g && (g.appid || g.exe) ? BOUND_KEY + (g.appid || g.exe) : null;
   function saveBound(g, r) {
     const k = boundKey(g), st = r && r.stats; if (!k || !st) return;
@@ -378,7 +378,7 @@
     $$('[data-setting="cpu-affinity-cores"] input').forEach(x => { x.disabled = ac || !(aff && aff.checked); });
   }
 
-  /* ---------- Rendimiento (A/B como framerush bench, It3.1) ---------- */
+  /* ---------- Rendimiento (A/B como calmrig bench, It3.1) ---------- */
   /* perf-metric: qué campo de las estadísticas se dibuja, cómo se escribe y si más es mejor. */
   const PERF_METRIC = {
     fps: { key: 'avgFps', fmt: v => `${Math.round(v)} FPS`, up: true },
@@ -386,7 +386,7 @@
     low1: { key: 'low1Fps', fmt: v => `${Math.round(v)} FPS`, up: true },
   };
   const perfMetric = () => PERF_METRIC[$('[data-setting="perf-metric"] .on')?.dataset.m] || PERF_METRIC.frametime;
-  /* Método de `framerush bench` (apps/cli/src/bench.rs): espera tras aplicar o restaurar antes
+  /* Método de `calmrig bench` (apps/cli/src/bench.rs): espera tras aplicar o restaurar antes
      de medir (su --warmup por defecto) e intentos de una captura sin el juego delante. */
   const PERF_SETTLE_S = 10;
   const PERF_ATTEMPTS = 3;
@@ -447,7 +447,7 @@
 
   /*
    * Diagnóstico de la última captura: qué limita (`bound`), el calor de la CPU durante la captura
-   * y qué puede arreglar FrameRush. «Muy caliente» solo con un umbral del equipo: la temperatura
+   * y qué puede arreglar Calmrig. «Muy caliente» solo con un umbral del equipo: la temperatura
    * de alerta cuando sale de TjMax o la fijó el usuario; si no, solo se da la temperatura.
    */
   function perfDiagnosis(p) {
@@ -469,7 +469,7 @@
   }
 
   /* fps-cap sugerido por la última captura (core::suggest_fps_cap): hipótesis para probar con
-     `framerush fps`, nunca se aplica sola; «estimado» si no se conocen los Hz del monitor. */
+     `calmrig fps`, nunca se aplica sola; «estimado» si no se conocen los Hz del monitor. */
   function perfCapNote(p) {
     const s = p.last && p.last.fpsCap; if (!s) return '';
     const msg = t(s.basis === 'refreshRate' ? 'perf-cap-hz' : 'perf-cap-low', { cap: s.cap, hz: s.refreshHz ?? '' });
@@ -548,7 +548,7 @@
   }
 
   /*
-   * perf-measure, con el método de `framerush bench`: una captura de calentamiento sin cambios que
+   * perf-measure, con el método de `calmrig bench`: una captura de calentamiento sin cambios que
    * no cuenta y `perf-rounds` rondas de A (restaurado) y B (lo marcado, aplicado como «Aplicar»,
    * con sus confirmaciones) en la misma partida. Al terminar, cancelar o fallar, se restaura el
    * equipo. El resumen compara cada métrica con su dispersión (bench_summary).
@@ -618,13 +618,13 @@
     DS('reboot-required').forEach(e => { e.hidden = !S.rb.length; const l = e.querySelector('.rbList'); if (l) l.textContent = S.rb.map(x => REBOOT[x]).join(', '); });
   }
 
-  /* Lo seleccionado en la UI; lo aplicado de verdad lo da `framerush status` hasta que la app aplique. */
+  /* Lo seleccionado en la UI; lo aplicado de verdad lo da `calmrig status` hasta que la app aplique. */
   function statusText() {
     const pw = D.device.power, g = game();
     const rows = [
       [t('st-level'), LV_NAME[S.level]],
       [t('st-processes'), t('st-checked', { n: S.chk.filter(Boolean).length })],
-      [t('st-power'), (pw && S.plan != null ? pw.plans[S.plan] : t('st-no-change')) + (active('custom-power-plan') ? ' + FrameRush Max' : '')],
+      [t('st-power'), (pw && S.plan != null ? pw.plans[S.plan] : t('st-no-change')) + (active('custom-power-plan') ? ' + Calmrig Max' : '')],
       [t('st-priority'), (S.rt ? t('prio-realtime') : priorityValue() === 'normal' ? t('prio-normal') : t('prio-high')) + (active('game-priority-persistent') ? ' ' + t('st-always') : '')],
       [t('st-refresh'), active('refresh-rate-max') ? t('st-max') : t('st-no-change')],
       [t('st-game'), g.name],
@@ -639,7 +639,7 @@
   async function showStatus(v) {
     v.textContent = statusText() + '\n\n' + t('st-reading');
     try {
-      const st = await window.FrameRushApi.status();
+      const st = await window.CalmrigApi.status();
       const scope = { session: t('scope-session'), persistent: t('scope-persistent') };
       const state = { done: t('state-done'), pending: t('state-pending'), failed: t('state-failed') };
       const applied = st.session.length
@@ -1120,13 +1120,13 @@
 
   /* La ventana se ocultó con el juego vigilado: se avisa fuera de ella. */
   function onBackground() {
-    api.notify('FrameRush', t('background-watching')).catch(err => console.warn('notificación:', err));
+    api.notify('Calmrig', t('background-watching')).catch(err => console.warn('notificación:', err));
   }
 
   /* Alerta (It3.6): en la ventana y como notificación del sistema. */
   function raiseAlert(msg) {
     toast(msg);
-    api.notify('FrameRush', msg).catch(err => console.warn('notificación:', err));
+    api.notify('Calmrig', msg).catch(err => console.warn('notificación:', err));
   }
 
   function onSensors(list) {
@@ -1396,7 +1396,7 @@
   }
 
   /* Atajo del overlay (It3.5): de la app, no del perfil; se recuerda en este equipo. */
-  const HOTKEY_KEY = 'framerush.overlayHotkey';
+  const HOTKEY_KEY = 'calmrig.overlayHotkey';
   async function setHotkey(accel, announce) {
     try {
       await api.setOverlayHotkey(accel);

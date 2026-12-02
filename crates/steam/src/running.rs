@@ -6,7 +6,7 @@
 //! ninguna forma de saber el `appid` en marcha.
 
 use crate::{App, Result};
-use framerush_platform::ProcessInfo;
+use calmrig_platform::ProcessInfo;
 use std::path::{Component, Path};
 
 /// De dónde salió el juego detectado.
@@ -21,9 +21,9 @@ pub enum Source {
 /// `appid` que Steam dice tener en marcha, o `None` (ninguno o SO sin esa fuente).
 pub fn running_app_id() -> Result<Option<u32>> {
     #[cfg(windows)]
-    return Ok(framerush_platform::steam_running_app()?);
+    return Ok(calmrig_platform::steam_running_app()?);
     #[cfg(target_os = "linux")]
-    return Ok(framerush_platform::steam_running_app());
+    return Ok(calmrig_platform::steam_running_app());
     #[cfg(not(any(windows, target_os = "linux")))]
     Ok(None)
 }
@@ -72,7 +72,7 @@ fn is_under(dir: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_platform::{StartTime, Target};
+    use calmrig_platform::{StartTime, Target};
     use std::path::PathBuf;
 
     fn app(appid: u32, dir: &str) -> App {
@@ -94,7 +94,7 @@ mod tests {
             memory_bytes: 0,
             cpu_percent: None,
             own: Some(true),
-            framerush: false,
+            calmrig: false,
             packaged: false,
         }
     }

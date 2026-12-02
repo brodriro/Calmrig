@@ -1,4 +1,4 @@
-PresentMon (https://github.com/GameTechDev/PresentMon), v2.6.0, se distribuye con FrameRush
+PresentMon (https://github.com/GameTechDev/PresentMon), v2.6.0, se distribuye con Calmrig
 como PresentMon.exe para medir los FPS. Su licencia:
 
 Copyright (C) 2017-2024 Intel Corporation

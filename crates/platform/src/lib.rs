@@ -5,7 +5,7 @@
 // Conversión pura de lo que dan las APIs de macOS; se prueba también en los otros SO.
 #[cfg(any(test, target_os = "macos"))]
 mod apple;
-// `framerush bench` solo existe en Windows.
+// `calmrig bench` solo existe en Windows.
 #[cfg(any(test, windows))]
 mod bench_mark;
 mod data;

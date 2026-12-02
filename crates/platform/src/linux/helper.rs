@@ -140,7 +140,7 @@ fn socket_path(dir: &Path) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     dir.join(format!(
-        "framerush-helper-{}-{nanos}.sock",
+        "calmrig-helper-{}-{nanos}.sock",
         std::process::id()
     ))
 }
@@ -455,7 +455,7 @@ mod tests {
     fn refuses_the_client_protected_processes_and_services_outside_the_rules() {
         let m = MockPlatform::new(4);
         let p = policy();
-        let client = target(10, "/usr/bin/framerush");
+        let client = target(10, "/usr/bin/calmrig");
         let init = target(1, "/usr/lib/systemd/systemd");
         for r in [
             Request::Suspend(client.clone()),
@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn a_private_dir_is_a_real_dir_of_the_user_with_mode_0700() {
-        let dir = std::env::temp_dir().join(format!("framerush-helper-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-helper-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();

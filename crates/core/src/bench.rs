@@ -1,4 +1,4 @@
-//! Comparación A/B de mediciones (`framerush bench`): una sola captura antes y otra después no
+//! Comparación A/B de mediciones (`calmrig bench`): una sola captura antes y otra después no
 //! dice nada si la variación entre capturas iguales es mayor que el efecto de un ajuste, así que
 //! se comparan varias capturas alternadas de cada lado con su dispersión.
 

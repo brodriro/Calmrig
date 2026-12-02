@@ -61,7 +61,7 @@ pub(super) fn register(target: &Target) -> Result<()> {
     match call("RegisterGameByPID", target)? {
         0 => Ok(()),
         REJECTED => Err(PlatformError::AccessDenied(format!(
-            "{WHAT} rechazó a FrameRush como supervisor (lista de supervisores de gamemode.ini)"
+            "{WHAT} rechazó a Calmrig como supervisor (lista de supervisores de gamemode.ini)"
         ))),
         code => Err(PlatformError::Os(format!(
             "{WHAT}: RegisterGameByPID devolvió {code} para el PID {}",
@@ -75,7 +75,7 @@ pub(super) fn register(target: &Target) -> Result<()> {
 pub(super) fn unregister(target: &Target) -> Result<()> {
     match call("UnregisterGameByPID", target)? {
         REJECTED => Err(PlatformError::AccessDenied(format!(
-            "{WHAT} rechazó a FrameRush como supervisor (lista de supervisores de gamemode.ini)"
+            "{WHAT} rechazó a Calmrig como supervisor (lista de supervisores de gamemode.ini)"
         ))),
         _ => Ok(()),
     }

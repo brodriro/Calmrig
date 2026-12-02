@@ -281,7 +281,7 @@ mod tests {
 
     fn test_key(name: &str) -> TestKey {
         TestKey(format!(
-            r"Software\FrameRush-test-{name}-{}",
+            r"Software\Calmrig-test-{name}-{}",
             std::process::id()
         ))
     }
@@ -340,7 +340,7 @@ mod tests {
     /// Leer HKLM no pide admin.
     #[test]
     fn reads_local_machine_without_admin() {
-        let path = format!(r"SOFTWARE\FrameRush-test-missing-{}", std::process::id());
+        let path = format!(r"SOFTWARE\Calmrig-test-missing-{}", std::process::id());
         assert_eq!(read_dword(Hive::LocalMachine, &path, "V").unwrap(), None);
         assert_eq!(read_string(Hive::LocalMachine, &path, "V").unwrap(), None);
     }

@@ -1,6 +1,6 @@
 [package]
-name = "framerush-rules"
-description = "Base de reglas TOML de FrameRush."
+name = "calmrig-rules"
+description = "Base de reglas TOML de Calmrig."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,15 +8,15 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-framerush-core.workspace = true
+calmrig-core.workspace = true
 minisign-verify.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
-framerush-device = { workspace = true, features = ["samples"] }
-framerush-platform.workspace = true
+calmrig-device = { workspace = true, features = ["samples"] }
+calmrig-platform.workspace = true
 
 [lints]
 workspace = true

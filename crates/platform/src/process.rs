@@ -28,16 +28,16 @@ pub struct ProcessInfo {
     pub memory_bytes: u64,
     /// Uso de CPU en %, si el SO lo da ya calculado.
     pub cpu_percent: Option<f32>,
-    /// Proceso propio: del mismo usuario que FrameRush y, en Windows, sin más integridad que
+    /// Proceso propio: del mismo usuario que Calmrig y, en Windows, sin más integridad que
     /// él (un proceso elevado no lo es). `None`: el SO no deja saberlo (procesos de SYSTEM o de
     /// otro usuario sin admin). Todo lo que no es `Some(true)` pide admin (P12).
     pub own: Option<bool>,
-    /// Es FrameRush: este proceso, la CLI, la GUI o el helper, o uno que cuelga de ellos (el
+    /// Es Calmrig: este proceso, la CLI, la GUI o el helper, o uno que cuelga de ellos (el
     /// WebView2 de la GUI, también visto desde la CLI).
     /// Nunca entra en el plan.
-    pub framerush: bool,
+    pub calmrig: bool,
     /// App empaquetada (UWP/MSIX): el proceso tiene identidad de paquete. Windows gestiona su
-    /// suspensión y FrameRush no la congela. `false` si no la tiene, si no se sabe (no se pudo
+    /// suspensión y Calmrig no la congela. `false` si no la tiene, si no se sabe (no se pudo
     /// abrir el proceso) o en Linux y macOS, que no tienen paquetes de este tipo.
     pub packaged: bool,
 }

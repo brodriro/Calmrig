@@ -1,4 +1,4 @@
-use framerush_platform::{Battery, Cpu, Display, Gpu, Os, PowerPlan};
+use calmrig_platform::{Battery, Cpu, Display, Gpu, Os, PowerPlan};
 use serde::{Deserialize, Serialize};
 
 /// De dónde sale un valor que se muestra o se usa como valor por defecto.

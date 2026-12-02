@@ -1,4 +1,4 @@
-//! Carpeta de FrameRush en el `PATH` del sistema, para el instalador.
+//! Carpeta de Calmrig en el `PATH` del sistema, para el instalador.
 //!
 //! El `PATH` del sistema es el valor `Path` de
 //! `HKLM\System\CurrentControlSet\Control\Session Manager\Environment`. Tras cambiarlo se
@@ -95,23 +95,23 @@ fn without_dir(path: &str, dir: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const DIR: &str = r"C:\Program Files\FrameRush";
+    const DIR: &str = r"C:\Program Files\Calmrig";
 
     #[test]
     fn adds_once_at_the_end() {
         assert_eq!(
             with_dir(r"%SystemRoot%\system32;C:\x;", DIR).as_deref(),
-            Some(r"%SystemRoot%\system32;C:\x;C:\Program Files\FrameRush")
+            Some(r"%SystemRoot%\system32;C:\x;C:\Program Files\Calmrig")
         );
         assert_eq!(with_dir("", DIR).as_deref(), Some(DIR));
-        assert_eq!(with_dir(r"C:\x;c:\program files\framerush\", DIR), None);
+        assert_eq!(with_dir(r"C:\x;c:\program files\calmrig\", DIR), None);
     }
 
     #[test]
     fn removes_every_copy_and_keeps_the_rest() {
         assert_eq!(
             without_dir(
-                r"%SystemRoot%;C:\Program Files\FrameRush;C:\x;C:\PROGRAM FILES\FrameRush\",
+                r"%SystemRoot%;C:\Program Files\Calmrig;C:\x;C:\PROGRAM FILES\Calmrig\",
                 DIR
             )
             .as_deref(),

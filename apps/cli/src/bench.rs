@@ -1,7 +1,7 @@
-//! `framerush bench` (solo Windows): prueba A/B en una sola sesión de juego. Una captura antes y
+//! `calmrig bench` (solo Windows): prueba A/B en una sola sesión de juego. Una captura antes y
 //! otra después no sirve: entre capturas iguales de CS2 hubo 95 y 106 FPS, más que el efecto de
 //! cualquier ajuste. Aquí se alternan A (sin cambios, tras restaurar) y B (el plan de `apply`)
-//! ronda a ronda y se compara cada lado con su dispersión ([`framerush_core::compare`]).
+//! ronda a ronda y se compara cada lado con su dispersión ([`calmrig_core::compare`]).
 //!
 //! Una sola plataforma para todo: si algo pide admin (el plan de B o PresentMon), el helper
 //! elevado se abre una vez y sirve para cada apply, restauración y captura. El juego nunca se
@@ -18,16 +18,16 @@ use super::{
     print_report, run_on, store,
 };
 use anyhow::{Context, Result, anyhow, bail};
-use clap::Args;
-use framerush_core::{
+use calmrig_core::{
     Comparison, FrameStats, JournalStore, Level, Report, STUTTER_FACTOR, Verdict, compare,
     compare_lower, game_running,
 };
-use framerush_platform::{
+use calmrig_platform::{
     FrameSample, GlobalHotkey, Helper, PlatformError, ProcessControl, ProcessInfo, Target, beep,
     scan_processes,
 };
-use framerush_sensors::{Kind, Reading, Sensor, SensorProvider};
+use calmrig_sensors::{Kind, Reading, Sensor, SensorProvider};
+use clap::Args;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -359,8 +359,8 @@ impl CpuSensors {
     /// Las fuentes del equipo; con `helper`, también las que piden admin.
     fn open(helper: Option<Helper>) -> Self {
         let sources = match &helper {
-            Some(helper) => framerush_sensors::detect_elevated(helper.clone()),
-            None => framerush_sensors::detect(),
+            Some(helper) => calmrig_sensors::detect_elevated(helper.clone()),
+            None => calmrig_sensors::detect(),
         };
         Self {
             complete: helper.is_some() || sources.needs_admin.is_empty(),
@@ -447,14 +447,14 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
     };
     if store()?.load()?.is_open() {
         bail!(
-            "hay una sesión abierta: restáurala con `framerush revert` antes de medir (A tiene \
+            "hay una sesión abierta: restáurala con `calmrig revert` antes de medir (A tiene \
              que ser el equipo sin cambios)"
         );
     }
     let processes = scan_processes().context("no se pudo listar los procesos")?;
     let game = find_game(&processes, query)?;
     if !Native::new().frame_capture_available() {
-        bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
+        bail!("no se puede medir: PresentMon no está junto a Calmrig (reinstálalo)");
     }
     let per_step = args.warmup + u64::from(args.seconds);
     let b = b_label(&args.only, args.apply.level);
@@ -488,7 +488,7 @@ pub(super) fn bench(args: &BenchArgs) -> Result<()> {
     }
     println!(
         "Deja el juego en primer plano durante toda la prueba. Ctrl+C la corta y restaura el \
-         equipo; si algo falla, `framerush revert` lo deja como estaba."
+         equipo; si algo falla, `calmrig revert` lo deja como estaba."
     );
     // Mientras exista, la GUI pausa su contador de FPS en vivo: si no, su sesión de PresentMon
     // cargaría la CPU solo en algunas capturas. Si no se puede escribir, la prueba sigue.
@@ -555,15 +555,15 @@ fn outcome(result: Result<()>, restored: Result<()>) -> Result<()> {
         (Ok(()), Ok(())) => Ok(()),
         (Err(e), Ok(())) if e.is::<GameClosed>() => Err(anyhow!(
             "{e}: el equipo se restauró y el resumen solo tiene lo capturado hasta entonces. \
-             Repite `framerush bench` sin cerrar el juego"
+             Repite `calmrig bench` sin cerrar el juego"
         )),
         (Err(e), Ok(())) if e.is::<Interrupted>() => Err(anyhow!(
             "{e}: el equipo se restauró y el resumen es parcial (solo lo capturado hasta entonces)"
         )),
         (Err(e), Ok(())) => Err(e),
-        (Ok(()), Err(r)) => Err(r.context("no se pudo restaurar: usa `framerush revert`")),
+        (Ok(()), Err(r)) => Err(r.context("no se pudo restaurar: usa `calmrig revert`")),
         (Err(e), Err(r)) => Err(e.context(format!(
-            "y la restauración también falló ({r:#}): usa `framerush revert`"
+            "y la restauración también falló ({r:#}): usa `calmrig revert`"
         ))),
     }
 }
@@ -645,7 +645,7 @@ fn measure(session: &mut Bench, args: &BenchArgs, game: &ProcessInfo) -> Result<
             tracing::warn!(game = %game.name, attempt, "captura de bench descartada: sin foco");
             continue;
         }
-        let frames = framerush_core::sample_stats(&frames).with_context(|| {
+        let frames = calmrig_core::sample_stats(&frames).with_context(|| {
             format!(
                 "PresentMon no registró ningún fotograma de {} en {} s",
                 game.name, args.seconds
@@ -744,7 +744,7 @@ fn summary_row(label: &str, c: Option<Comparison>) -> String {
             "{label:<LABEL$} no concluye: hacen falta al menos 2 capturas por lado con este dato"
         );
     };
-    let side = |s: framerush_core::SideStats| format!("{:.1} ± {:.1}", s.mean, s.sd);
+    let side = |s: calmrig_core::SideStats| format!("{:.1} ± {:.1}", s.mean, s.sd);
     let pct = c
         .delta_pct
         .map_or_else(|| "—".to_owned(), |p| format!("{p:+.1}%"));
@@ -769,7 +769,7 @@ fn verdict_name(v: Verdict) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_sensors::Label;
+    use calmrig_sensors::Label;
 
     #[test]
     fn only_f1_to_f11_are_accepted_as_hotkey() {
@@ -821,7 +821,7 @@ mod tests {
         let failed = outcome(Err(GameClosed.into()), Err(anyhow!("x")));
         let failed = format!("{:#}", failed.unwrap_err());
         assert!(!failed.contains("se restauró"), "{failed}");
-        assert!(failed.contains("framerush revert"), "{failed}");
+        assert!(failed.contains("calmrig revert"), "{failed}");
         assert!(outcome(Ok(()), Ok(())).is_ok());
     }
 
@@ -895,7 +895,7 @@ mod tests {
 
     #[test]
     fn a_capture_line_shows_cpu_mhz_and_celsius_or_a_dash() {
-        let frames = framerush_core::sample_stats(&[FrameSample {
+        let frames = calmrig_core::sample_stats(&[FrameSample {
             frametime_ms: 10.0,
             cpu_busy_ms: None,
             gpu_busy_ms: None,

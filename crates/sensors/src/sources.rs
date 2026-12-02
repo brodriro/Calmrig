@@ -41,18 +41,18 @@ impl std::fmt::Debug for Sources {
 /// Abre las fuentes del equipo. Las que no están (sin GPU NVIDIA, por ejemplo) se saltan.
 pub fn detect() -> Sources {
     #[cfg(windows)]
-    return detect_with(framerush_platform::WindowsPlatform::new());
+    return detect_with(calmrig_platform::WindowsPlatform::new());
     #[cfg(not(windows))]
     detect_with()
 }
 
 /// Como [`detect`], pero las fuentes que piden admin se leen a través de `helper`.
 #[cfg(windows)]
-pub fn detect_elevated(helper: framerush_platform::Helper) -> Sources {
-    detect_with(framerush_platform::WindowsPlatform::with_helper(helper))
+pub fn detect_elevated(helper: calmrig_platform::Helper) -> Sources {
+    detect_with(calmrig_platform::WindowsPlatform::with_helper(helper))
 }
 
-fn detect_with(#[cfg(windows)] platform: framerush_platform::WindowsPlatform) -> Sources {
+fn detect_with(#[cfg(windows)] platform: calmrig_platform::WindowsPlatform) -> Sources {
     let mut providers: Vec<Box<dyn SensorProvider>> = vec![];
     // En macOS no hay más fuentes que añadir después de NVML.
     #[cfg_attr(target_os = "macos", allow(unused_mut))]
@@ -70,7 +70,7 @@ fn detect_with(#[cfg(windows)] platform: framerush_platform::WindowsPlatform) ->
     let needs_admin = vec![];
     #[cfg(windows)]
     let needs_admin = {
-        use framerush_platform::PlatformError::AccessDenied;
+        use calmrig_platform::PlatformError::AccessDenied;
         let mut needs_admin = vec![];
         checked.push(ACER_EC);
         let has_gpu_temperature = has(&mut providers, Kind::GpuTemperature);
@@ -142,18 +142,18 @@ fn has(providers: &mut [Box<dyn SensorProvider>], kind: Kind) -> bool {
 /// ventiladores de CPU y GPU. La temperatura de la GPU solo entra si no la da otra fuente.
 #[cfg(windows)]
 struct AcerEc {
-    platform: framerush_platform::WindowsPlatform,
-    sensors: Vec<framerush_platform::AcerSensor>,
+    platform: calmrig_platform::WindowsPlatform,
+    sensors: Vec<calmrig_platform::AcerSensor>,
 }
 
 #[cfg(windows)]
 impl AcerEc {
     /// `Ok(None)` si el EC no tiene ninguno de esos sensores.
     fn open(
-        platform: framerush_platform::WindowsPlatform,
+        platform: calmrig_platform::WindowsPlatform,
         with_gpu_temperature: bool,
-    ) -> framerush_platform::Result<Option<Self>> {
-        use framerush_platform::AcerSensor;
+    ) -> calmrig_platform::Result<Option<Self>> {
+        use calmrig_platform::AcerSensor;
         let sensors: Vec<AcerSensor> = platform
             .acer_sensors()?
             .into_iter()
@@ -166,7 +166,7 @@ impl AcerEc {
 #[cfg(windows)]
 impl SensorProvider for AcerEc {
     fn read(&mut self) -> Vec<Sensor> {
-        use framerush_platform::AcerSensor;
+        use calmrig_platform::AcerSensor;
         self.sensors
             .iter()
             .map(|&s| {
@@ -204,7 +204,7 @@ impl SensorProvider for AcerEc {
 /// Temperatura de la CPU con el driver PawnIO: paquete en Intel, Tctl en AMD.
 #[cfg(windows)]
 struct PawnIoCpu {
-    platform: framerush_platform::WindowsPlatform,
+    platform: calmrig_platform::WindowsPlatform,
 }
 
 #[cfg(windows)]
@@ -228,7 +228,7 @@ impl SensorProvider for PawnIoCpu {
 /// son las que giraban al detectar el chip; si después falla la lectura, quedan sin valor.
 #[cfg(windows)]
 struct BoardFans {
-    platform: framerush_platform::WindowsPlatform,
+    platform: calmrig_platform::WindowsPlatform,
     inputs: Vec<u8>,
 }
 
@@ -266,7 +266,7 @@ impl SensorProvider for BoardFans {
 /// lo tienen; en un portátil NVAPI suele responder que no está admitido.
 #[cfg(windows)]
 struct GpuTach {
-    nvapi: framerush_platform::Nvapi,
+    nvapi: calmrig_platform::Nvapi,
     /// Índice NVAPI y nombre de las GPU con tacómetro.
     gpus: Vec<(usize, String)>,
 }
@@ -274,7 +274,7 @@ struct GpuTach {
 #[cfg(windows)]
 impl GpuTach {
     fn open() -> Option<Self> {
-        let nvapi = framerush_platform::Nvapi::open().ok()?;
+        let nvapi = calmrig_platform::Nvapi::open().ok()?;
         let gpus: Vec<(usize, String)> = nvapi
             .gpu_names()
             .iter()

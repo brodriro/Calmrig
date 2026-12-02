@@ -1,4 +1,4 @@
-# Genera el instalador NSIS de FrameRush (GUI, CLI, helper, PresentMon y PawnIO), sin firmar.
+# Genera el instalador NSIS de Calmrig (GUI, CLI, helper, PresentMon y PawnIO), sin firmar.
 #
 # Compila en release la CLI y el helper, los copia como sidecars de Tauri
 # (`binaries/<nombre>-<triple>.exe`, que el instalador deja junto a la GUI), descarga
@@ -51,11 +51,11 @@ try {
     $triple = (rustc --print host-tuple).Trim()
     $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
 
-    Invoke-Checked cargo build --release --locked -p framerush-cli -p framerush-helper
+    Invoke-Checked cargo build --release --locked -p calmrig-cli -p calmrig-helper
 
     $bins = Join-Path $tauri 'binaries'
     New-Item -ItemType Directory -Force $bins | Out-Null
-    foreach ($name in 'framerush', 'framerush-helper') {
+    foreach ($name in 'calmrig', 'calmrig-helper') {
         Copy-Item (Join-Path $target "release\$name.exe") (Join-Path $bins "$name-$triple.exe") -Force
     }
 

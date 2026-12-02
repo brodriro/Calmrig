@@ -1,4 +1,4 @@
-//! GUI de FrameRush: una ventana de 420 px sin bordes y transparente con el frontend de
+//! GUI de Calmrig: una ventana de 420 px sin bordes y transparente con el frontend de
 //! `apps/gui/ui` (diseño final v3). Comandos y eventos del contrato de `design/README.md`:
 //!
 //! - `snapshot`: el equipo, el plan y la sesión pendiente, leídos de este equipo (R8).
@@ -23,7 +23,7 @@
 //! - evento `device-changed` (It6.1): cambió la pantalla, la alimentación o los dispositivos; la
 //!   UI vuelve a leer el equipo.
 //! - `export_diagnostics` (It4.5): informe JSON en Descargas con los logs locales de `tracing`.
-//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (Windows) o el log de MangoHud (Linux); la UI alterna capturas A y B como `framerush bench`, `cancel_measure` corta la captura en curso y `bench_summary` compara cada lado.
+//! - `measure_fps` (It3.1, `perf-measure`): FPS del juego con PresentMon (Windows) o el log de MangoHud (Linux); la UI alterna capturas A y B como `calmrig bench`, `cancel_measure` corta la captura en curso y `bench_summary` compara cada lado.
 //! - evento `fps` (M3): FPS en vivo del juego que sigue la UI (`live_fps`), cada segundo, con
 //!   una sesión continua de PresentMon que «Medir» pausa mientras captura (módulo `live`).
 
@@ -41,7 +41,7 @@ mod profiles;
 mod snapshot;
 
 use actions::Elevated;
-use framerush_core::Lang;
+use calmrig_core::Lang;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -56,7 +56,7 @@ struct Sensors(Mutex<SensorState>);
 struct SensorState {
     info: snapshot::SensorInfo,
     /// Se sustituye al elevar; al soltarlo se para el hilo.
-    _poller: framerush_sensors::Poller,
+    _poller: calmrig_sensors::Poller,
     /// Helper elevado: vive lo que la app aunque ninguna fuente lo use.
     helper: Option<Elevated>,
 }
@@ -64,13 +64,13 @@ struct SensorState {
 /// Empieza a leer `sources` y a emitir el evento `sensors`.
 fn start(
     app: &AppHandle,
-    sources: framerush_sensors::Sources,
+    sources: calmrig_sensors::Sources,
     helper: Option<Elevated>,
 ) -> SensorState {
     let handle = app.clone();
-    let poller = framerush_sensors::Poller::spawn(
+    let poller = calmrig_sensors::Poller::spawn(
         sources.providers,
-        framerush_sensors::POLL_INTERVAL,
+        calmrig_sensors::POLL_INTERVAL,
         move |sensors| {
             // Sin ventana que escuche (al cerrar) no hay nada que hacer con el error.
             let _ = handle.emit("sensors", snapshot::sensor_views(&sensors));
@@ -94,10 +94,10 @@ const HARDWARE_SETTLE: Duration = Duration::from_millis(1500);
 /// Vigila los cambios de hardware y emite `device-changed` con lo que cambió (`display`,
 /// `power`, `devices`) cuando paran los avisos. La vigilancia dura lo que el valor devuelto.
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-fn watch_hardware(app: &AppHandle) -> Option<framerush_platform::HardwareWatch> {
-    use framerush_platform::HardwareChange;
+fn watch_hardware(app: &AppHandle) -> Option<calmrig_platform::HardwareWatch> {
+    use calmrig_platform::HardwareChange;
     let (tx, rx) = mpsc::channel::<HardwareChange>();
-    let watch = framerush_platform::watch_hardware(move |change| {
+    let watch = calmrig_platform::watch_hardware(move |change| {
         let _ = tx.send(change);
     })
     .inspect_err(|e| tracing::warn!(error = %e, "sin avisos de cambio de hardware"))
@@ -129,7 +129,7 @@ fn watch_hardware(app: &AppHandle) -> Option<framerush_platform::HardwareWatch> 
 
 /// Mantiene viva la vigilancia de hardware mientras dure la app.
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-struct HardwareWatch(#[allow(dead_code)] Option<framerush_platform::HardwareWatch>);
+struct HardwareWatch(#[allow(dead_code)] Option<calmrig_platform::HardwareWatch>);
 
 /// Cada cuánto mira el watchdog si el juego sigue en marcha.
 const WATCH_INTERVAL: Duration = Duration::from_secs(2);
@@ -185,10 +185,10 @@ fn watch(app: AppHandle, plan: actions::WatchPlan, helper: Option<Elevated>) -> 
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
             }
             // Un escaneo fallido no es un juego cerrado: se vuelve a mirar.
-            let Ok(processes) = framerush_platform::scan_processes() else {
+            let Ok(processes) = calmrig_platform::scan_processes() else {
                 continue;
             };
-            if framerush_core::game_running(&plan.game, &processes) {
+            if calmrig_core::game_running(&plan.game, &processes) {
                 if let Some(turbo) = plan
                     .turbo
                     .as_ref()
@@ -339,7 +339,7 @@ struct ProgressEvent {
 }
 
 /// Emite cada paso del motor como `progress` de `op`.
-fn progress_to(app: AppHandle, op: &'static str) -> impl Fn(framerush_core::Progress<'_>) {
+fn progress_to(app: AppHandle, op: &'static str) -> impl Fn(calmrig_core::Progress<'_>) {
     move |p| {
         let _ = app.emit(
             "progress",
@@ -618,7 +618,7 @@ async fn frozen_processes(lang: Lang) -> Result<Vec<actions::Frozen>, String> {
 }
 
 /// Reanuda los congelados por otro programa de `pids` (todos si está vacío). No pasa por el
-/// journal: no es un cambio de FrameRush.
+/// journal: no es un cambio de Calmrig.
 #[tauri::command]
 async fn resume_foreign(
     pids: Vec<u32>,
@@ -669,14 +669,14 @@ async fn elevate(app: AppHandle, lang: Lang) -> Result<(), String> {
 /// El helper va junto al ejecutable de la app (`cargo build --workspace` lo compila). En Linux
 /// lo abre `pkexec` y los sensores no cambian: hwmon se lee sin privilegios.
 #[cfg(any(windows, target_os = "linux"))]
-fn elevated_sources(lang: Lang) -> anyhow::Result<(framerush_sensors::Sources, Elevated)> {
+fn elevated_sources(lang: Lang) -> anyhow::Result<(calmrig_sensors::Sources, Elevated)> {
     use anyhow::Context;
     let exe = std::env::current_exe()
         .context(lang.pick(
             "no se encontró el ejecutable de la app",
             "the app executable was not found",
         ))?
-        .with_file_name(format!("framerush-helper{}", std::env::consts::EXE_SUFFIX));
+        .with_file_name(format!("calmrig-helper{}", std::env::consts::EXE_SUFFIX));
     anyhow::ensure!(
         exe.is_file(),
         lang.pick(
@@ -690,17 +690,17 @@ fn elevated_sources(lang: Lang) -> anyhow::Result<(framerush_sensors::Sources, E
             ),
         )
     );
-    let helper = framerush_platform::Helper::launch(&exe)
+    let helper = calmrig_platform::Helper::launch(&exe)
         .context(lang.pick("no se pudo abrir el helper", "could not open the helper"))?;
     #[cfg(windows)]
-    let sources = framerush_sensors::detect_elevated(helper.clone());
+    let sources = calmrig_sensors::detect_elevated(helper.clone());
     #[cfg(target_os = "linux")]
-    let sources = framerush_sensors::detect();
+    let sources = calmrig_sensors::detect();
     Ok((sources, helper))
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn elevated_sources(lang: Lang) -> anyhow::Result<(framerush_sensors::Sources, Elevated)> {
+fn elevated_sources(lang: Lang) -> anyhow::Result<(calmrig_sensors::Sources, Elevated)> {
     anyhow::bail!(lang.pick(
         "en este sistema todavía no hay helper elevado",
         "there is no elevated helper on this system yet",
@@ -785,9 +785,9 @@ fn main() -> anyhow::Result<()> {
             // Aquí y no antes: una segunda instancia ya ha salido (single-instance) y no pisa el
             // log de la que está abierta.
             if let Some(log) = diagnostics::init_logs() {
-                tracing::info!(version = env!("CARGO_PKG_VERSION"), log = %log.display(), "FrameRush arranca");
+                tracing::info!(version = env!("CARGO_PKG_VERSION"), log = %log.display(), "Calmrig arranca");
             }
-            let state = start(app.handle(), framerush_sensors::detect(), None);
+            let state = start(app.handle(), calmrig_sensors::detect(), None);
             app.manage(Sensors(Mutex::new(state)));
             app.manage(Watchdog(Mutex::new(None)));
             app.manage(Closed(AtomicBool::new(false)));

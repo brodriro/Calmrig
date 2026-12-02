@@ -68,7 +68,7 @@ impl MacosPlatform {
     fn refuse_own(&self, target: &Target) -> Result<()> {
         if target.pid == std::process::id() {
             Err(PlatformError::AccessDenied(
-                "FrameRush no actúa sobre sus propios procesos".into(),
+                "Calmrig no actúa sobre sus propios procesos".into(),
             ))
         } else {
             Ok(())

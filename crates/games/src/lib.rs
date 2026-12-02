@@ -8,8 +8,8 @@ mod cs2;
 
 pub use cs2::Cs2;
 
-use framerush_core::{GameFileWrite, Lang};
-use framerush_device::DeviceProfile;
+use calmrig_core::{GameFileWrite, Lang};
+use calmrig_device::DeviceProfile;
 use std::path::{Path, PathBuf};
 
 /// Errores al leer la config del juego.
@@ -60,7 +60,7 @@ pub struct GameOptions {
     /// `resolution-override`: resolución del juego (ancho, alto); `None` = nativa, no se toca.
     pub resolution: Option<(u32, u32)>,
     /// Idioma de las `notes` del plan.
-    pub lang: framerush_core::Lang,
+    pub lang: calmrig_core::Lang,
 }
 
 /// Lo que se le hará al juego y lo que no se pudo.

@@ -6,8 +6,8 @@
 
 use crate::protected::{ProtectedReason, is_protected, normalize, protected_reason};
 use crate::{Action, Category, Lang, Level, Risk, Rule, Scope};
-use framerush_device::DeviceProfile;
-use framerush_platform::{Os, Priority, ProcessInfo, ServiceControl, ServiceState, Target, Tweak};
+use calmrig_device::DeviceProfile;
+use calmrig_platform::{Os, Priority, ProcessInfo, ServiceControl, ServiceState, Target, Tweak};
 
 /// Estado del equipo en el momento del `scan`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -277,8 +277,8 @@ pub fn plan(
                         rule.matches_process(os, &p.name)
                             || rule.matches_process(os, &p.target.exe_path.to_string_lossy())
                     })
-                    // Ni FrameRush ni sus hijos (el WebView2 de la GUI) entran nunca.
-                    .filter(|p| !p.framerush)
+                    // Ni Calmrig ni sus hijos (el WebView2 de la GUI) entran nunca.
+                    .filter(|p| !p.calmrig)
                     .filter(|p| {
                         !is_protected(&p.name)
                             && !is_protected(&p.target.exe_path.to_string_lossy())
@@ -429,8 +429,8 @@ pub fn tweak_optional(tweak: Tweak) -> bool {
 mod tests {
     use super::*;
     use crate::OsNames;
-    use framerush_device::samples;
-    use framerush_platform::StartTime;
+    use calmrig_device::samples;
+    use calmrig_platform::StartTime;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
@@ -445,7 +445,7 @@ mod tests {
             memory_bytes: 10,
             cpu_percent: None,
             own: Some(true),
-            framerush: false,
+            calmrig: false,
             packaged: false,
         }
     }
@@ -475,7 +475,7 @@ mod tests {
     /// Solo los servicios de reglas `stop_service` que existen, una vez cada uno.
     #[test]
     fn scan_services_reads_the_rule_services_that_exist() {
-        let m = framerush_platform::mock::MockPlatform::new(1);
+        let m = calmrig_platform::mock::MockPlatform::new(1);
         m.add_service("WSearch", ServiceState::Running);
         m.add_service("SysMain", ServiceState::Stopped);
         let rules = vec![
@@ -658,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn protected_processes_the_game_and_framerush_are_never_planned() {
+    fn protected_processes_the_game_and_calmrig_are_never_planned() {
         let device = samples::hybrid_laptop();
         let names = [
             "csrss",
@@ -681,7 +681,7 @@ mod tests {
             .map(|(i, n)| proc(i as u32 + 1, &format!("{n}.exe")))
             .collect();
         // El WebView2 de la propia GUI.
-        processes[5].framerush = true;
+        processes[5].calmrig = true;
         let game = processes[3].target.clone();
         let snap = Snapshot {
             processes,

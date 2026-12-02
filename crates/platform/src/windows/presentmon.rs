@@ -1,5 +1,5 @@
 //! Tiempos por fotograma con PresentMon (PLAN.md It3.1, V31): la consola de Intel (MIT) va en
-//! el instalador junto a FrameRush. Abre una sesión ETW, así que pide admin o el grupo
+//! el instalador junto a Calmrig. Abre una sesión ETW, así que pide admin o el grupo
 //! «Performance Log Users»; si no, falla con acceso denegado y el cliente lo reintenta en el
 //! helper.
 //!
@@ -56,7 +56,7 @@ pub(crate) fn run(exe: &Path, pid: u32, seconds: u32) -> Result<Vec<FrameSample>
         // `MsBetweenPresents` (probado con la 2.6.0 el 2026-11-29). Tampoco `--no_track_gpu`,
         // que quita `MsGPUBusy` (README-ConsoleApplication.md de la v2.6.0).
         .args(["--output_stdout", "--no_console_stats"])
-        // Nombre propio por proceso de FrameRush; si quedó una sesión colgada, se reemplaza.
+        // Nombre propio por proceso de Calmrig; si quedó una sesión colgada, se reemplaza.
         .args(["--session_name", &session])
         .arg("--stop_existing_session")
         .stdin(Stdio::null())
@@ -230,11 +230,11 @@ impl Drop for Live {
     }
 }
 
-/// Nombres de las sesiones ETW de FrameRush, seguidos del PID del proceso que las abre.
-const SESSION_PREFIX: &str = "FrameRush-";
-const LIVE_PREFIX: &str = "FrameRush-live-";
+/// Nombres de las sesiones ETW de Calmrig, seguidos del PID del proceso que las abre.
+const SESSION_PREFIX: &str = "Calmrig-";
+const LIVE_PREFIX: &str = "Calmrig-live-";
 
-/// El PID que abrió la sesión `name`, si es de FrameRush.
+/// El PID que abrió la sesión `name`, si es de Calmrig.
 fn session_owner(name: &str) -> Option<u32> {
     name.strip_prefix(LIVE_PREFIX)
         .or_else(|| name.strip_prefix(SESSION_PREFIX))?
@@ -242,7 +242,7 @@ fn session_owner(name: &str) -> Option<u32> {
         .ok()
 }
 
-/// Cierra las sesiones de FrameRush cuyo proceso ya no existe (o su PID es ahora de otro
+/// Cierra las sesiones de Calmrig cuyo proceso ya no existe (o su PID es ahora de otro
 /// programa): mientras siguen abiertas, PresentMon puede perder eventos y no dar ningún
 /// fotograma (visto el 2026-12-02). Sin permiso para cerrarlas no pasa nada: lo hará el helper.
 fn stop_orphans(exe: &Path) {
@@ -259,7 +259,7 @@ fn stop_orphans(exe: &Path) {
     for (name, pid) in sessions {
         let ours = system.process(pid).is_some_and(|p| {
             let exe = p.name().to_string_lossy().to_ascii_lowercase();
-            exe.starts_with("framerush")
+            exe.starts_with("calmrig")
         });
         if !ours {
             stop_session(exe, &name);
@@ -558,11 +558,11 @@ mod tests {
     }
 
     #[test]
-    fn only_framerush_sessions_have_an_owner() {
-        assert_eq!(session_owner("FrameRush-live-3056"), Some(3056));
-        assert_eq!(session_owner("FrameRush-14640"), Some(14640));
-        assert_eq!(session_owner("FrameRush-diag"), None);
-        assert_eq!(session_owner("FrameRush-live-"), None);
+    fn only_calmrig_sessions_have_an_owner() {
+        assert_eq!(session_owner("Calmrig-live-3056"), Some(3056));
+        assert_eq!(session_owner("Calmrig-14640"), Some(14640));
+        assert_eq!(session_owner("Calmrig-diag"), None);
+        assert_eq!(session_owner("Calmrig-live-"), None);
         assert_eq!(session_owner("PresentMon"), None);
     }
 

@@ -10,13 +10,13 @@ publish = false
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-framerush-core = { path = "crates/core" }
-framerush-device = { path = "crates/device" }
-framerush-platform = { path = "crates/platform" }
-framerush-rules = { path = "crates/rules" }
-framerush-sensors = { path = "crates/sensors" }
-framerush-games = { path = "crates/games" }
-framerush-steam = { path = "crates/steam" }
+calmrig-core = { path = "crates/core" }
+calmrig-device = { path = "crates/device" }
+calmrig-platform = { path = "crates/platform" }
+calmrig-rules = { path = "crates/rules" }
+calmrig-sensors = { path = "crates/sensors" }
+calmrig-games = { path = "crates/games" }
+calmrig-steam = { path = "crates/steam" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

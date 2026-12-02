@@ -1,6 +1,6 @@
 [package]
-name = "framerush-platform"
-description = "Traits de acceso al SO de FrameRush y sus implementaciones por plataforma."
+name = "calmrig-platform"
+description = "Traits de acceso al SO de Calmrig y sus implementaciones por plataforma."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

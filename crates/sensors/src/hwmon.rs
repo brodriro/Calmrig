@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn reads_cpu_gpu_and_fans_from_a_sysfs_tree() {
-        let root = std::env::temp_dir().join(format!("framerush-hwmon-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("calmrig-hwmon-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         write(&root, "hwmon0/name", "coretemp");
         write(&root, "hwmon0/temp1_input", "54000");

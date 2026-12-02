@@ -1,6 +1,6 @@
 //! Errores para la UI, en su idioma.
 
-use framerush_core::Lang;
+use calmrig_core::Lang;
 use std::error::Error;
 
 /// `e` con su cadena de causas, como `{:#}`, en `lang`. Los errores de las librerías se
@@ -19,17 +19,17 @@ pub fn message(e: &anyhow::Error, lang: Lang) -> String {
 }
 
 fn localized(e: &(dyn Error + 'static), lang: Lang) -> String {
-    if let Some(e) = e.downcast_ref::<framerush_platform::PlatformError>() {
+    if let Some(e) = e.downcast_ref::<calmrig_platform::PlatformError>() {
         e.message(lang)
-    } else if let Some(e) = e.downcast_ref::<framerush_core::EngineError>() {
+    } else if let Some(e) = e.downcast_ref::<calmrig_core::EngineError>() {
         e.message(lang)
-    } else if let Some(e) = e.downcast_ref::<framerush_core::JournalError>() {
+    } else if let Some(e) = e.downcast_ref::<calmrig_core::JournalError>() {
         e.message(lang)
-    } else if let Some(e) = e.downcast_ref::<framerush_steam::SteamError>() {
+    } else if let Some(e) = e.downcast_ref::<calmrig_steam::SteamError>() {
         e.message(lang)
-    } else if let Some(e) = e.downcast_ref::<framerush_games::GameError>() {
+    } else if let Some(e) = e.downcast_ref::<calmrig_games::GameError>() {
         e.message(lang)
-    } else if let Some(e) = e.downcast_ref::<framerush_rules::RulesError>() {
+    } else if let Some(e) = e.downcast_ref::<calmrig_rules::RulesError>() {
         e.message(lang)
     } else {
         e.to_string()
@@ -40,7 +40,7 @@ fn localized(e: &(dyn Error + 'static), lang: Lang) -> String {
 mod tests {
     use super::*;
     use anyhow::Context;
-    use framerush_platform::PlatformError;
+    use calmrig_platform::PlatformError;
 
     #[test]
     fn translates_the_library_errors_of_the_chain() {
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn a_cause_already_in_the_text_is_not_repeated() {
         let io = std::io::Error::other("disco lleno");
-        let e = anyhow::Error::new(framerush_core::JournalError::Io {
+        let e = anyhow::Error::new(calmrig_core::JournalError::Io {
             path: "session.json".into(),
             source: io,
         });

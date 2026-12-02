@@ -3,7 +3,7 @@
 //! **Hipótesis sin medir**: en un juego limitado por la CPU, un tope algo por debajo de lo que
 //! el equipo sostiene deja a la CPU tiempo libre en cada fotograma, lo que podría bajar su
 //! temperatura y estabilizar el 1 % low. Nada de esto está comprobado: la sugerencia se muestra
-//! para probarla con `framerush fps`, relanzando el juego, y **nunca se aplica sola**.
+//! para probarla con `calmrig fps`, relanzando el juego, y **nunca se aplica sola**.
 //!
 //! Regla (propuesta de diseño, 2026-11-29; no viene de ninguna documentación):
 //!
@@ -21,7 +21,7 @@
 //! 6. Sin Hz detectados se sugiere el 1 % low igualmente, marcado como sin comprobar contra el
 //!    monitor (la UI lo muestra como "estimado").
 
-use framerush_device::DeviceProfile;
+use calmrig_device::DeviceProfile;
 use serde::Serialize;
 
 use crate::{Bound, FrameStats};
@@ -124,7 +124,7 @@ pub fn game_refresh_hz(device: &DeviceProfile) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_device::samples;
+    use calmrig_device::samples;
 
     fn stats(avg_fps: f64, low1_fps: f64, bound: Bound) -> FrameStats {
         FrameStats {

@@ -69,7 +69,7 @@ impl Drop for HardwareWatch {
     }
 }
 
-const CLASS: &str = "FrameRushHardwareWatch";
+const CLASS: &str = "CalmrigHardwareWatch";
 
 /// Empieza a vigilar; `on_change` se llama desde el hilo de la ventana con cada aviso.
 pub fn watch_hardware(

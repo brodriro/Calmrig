@@ -15,7 +15,7 @@ mod vdf;
 
 pub use running::{Source, detect, game_processes, running_app_id};
 
-use framerush_platform::Lang;
+use calmrig_platform::Lang;
 use std::path::{Path, PathBuf};
 
 /// Error al leer Steam.
@@ -30,7 +30,7 @@ pub enum SteamError {
     Format { path: PathBuf, reason: String },
     #[cfg(windows)]
     #[error(transparent)]
-    Platform(#[from] framerush_platform::PlatformError),
+    Platform(#[from] calmrig_platform::PlatformError),
 }
 
 impl SteamError {
@@ -67,16 +67,16 @@ pub struct Apps {
 }
 
 /// Carpeta de Steam, o `None` si no está instalado (o en un SO aún sin soporte).
-/// `FRAMERUSH_STEAM_DIR` la cambia (tests: una carpeta sin juegos no detecta ninguno).
+/// `CALMRIG_STEAM_DIR` la cambia (tests: una carpeta sin juegos no detecta ninguno).
 pub fn locate() -> Result<Option<PathBuf>> {
-    if let Some(dir) = std::env::var_os("FRAMERUSH_STEAM_DIR") {
+    if let Some(dir) = std::env::var_os("CALMRIG_STEAM_DIR") {
         return Ok(Some(PathBuf::from(dir)));
     }
     #[cfg(windows)]
-    return Ok(framerush_platform::steam_root()?);
+    return Ok(calmrig_platform::steam_root()?);
     // En Linux, buscarla no puede fallar: es la primera de sus rutas con `steamapps`.
     #[cfg(target_os = "linux")]
-    return Ok(framerush_platform::steam_root());
+    return Ok(calmrig_platform::steam_root());
     #[cfg(target_os = "macos")]
     return Ok(std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
@@ -192,7 +192,7 @@ mod tests {
 
     fn temp_steam(name: &str) -> PathBuf {
         let root =
-            std::env::temp_dir().join(format!("framerush-steam-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("calmrig-steam-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("steamapps")).unwrap();
         root
@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn macos_root_is_in_the_user_library_and_needs_steamapps() {
-        let home = std::env::temp_dir().join(format!("framerush-steam-mac-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("calmrig-steam-mac-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let steam = home
             .join("Library")

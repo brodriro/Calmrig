@@ -1,4 +1,4 @@
-FrameRush se distribuye con dos componentes de PawnIO (https://pawnio.eu), de namazso, para
+Calmrig se distribuye con dos componentes de PawnIO (https://pawnio.eu), de namazso, para
 leer la temperatura de la CPU y los ventiladores de la placa en Windows. Ninguno se ha modificado.
 
 1. Instalador del driver PawnIO: pawnio\PawnIO_setup.exe, versión 2.2.0.

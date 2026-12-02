@@ -4,7 +4,7 @@
 //! de ello no se muestra o su valor por defecto sale como estimado (P15).
 
 use crate::DeviceProfile;
-use framerush_platform::{DisplayControl, Inventory, Os, PowerControl};
+use calmrig_platform::{DisplayControl, Inventory, Os, PowerControl};
 
 /// Primer build de Windows 11: 21H2 es "OS build 22000" en "Windows 11 release information"
 /// (Microsoft Learn); el último de Windows 10 es 19045.
@@ -56,8 +56,8 @@ pub fn detect<P: PowerControl + DisplayControl + Inventory>(platform: &P, os: Os
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_platform::mock::MockPlatform;
-    use framerush_platform::{Battery, Core, CoreKind, Cpu, PowerPlan};
+    use calmrig_platform::mock::MockPlatform;
+    use calmrig_platform::{Battery, Core, CoreKind, Cpu, PowerPlan};
 
     #[test]
     fn copies_what_the_platform_reads_and_leaves_the_rest_empty() {
@@ -145,7 +145,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn detects_this_mac() {
-        let d = detect(&framerush_platform::MacosPlatform::new(), Os::Macos);
+        let d = detect(&calmrig_platform::MacosPlatform::new(), Os::Macos);
         assert!(d.cpu.as_ref().is_some_and(|c| c.logical_cpus > 0));
         assert!(d.memory_bytes.is_some());
         assert!(d.os_build.is_some());
