@@ -490,6 +490,7 @@ fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core
                 NoFpsCap::GpuBound => "limita la GPU y la idea es para juegos limitados por la CPU",
                 NoFpsCap::UnknownBound => "no se sabe si limita la CPU",
                 NoFpsCap::NotLimiting => "un tope no quedaría por debajo del FPS medio",
+                NoFpsCap::TooLow => "el 1 % low no llega a la mitad de los Hz del monitor",
             };
             println!("Tope de FPS:     sin sugerencia ({why})");
             return;
