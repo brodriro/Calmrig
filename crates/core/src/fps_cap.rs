@@ -3,7 +3,7 @@
 //! **Hipótesis sin medir**: en un juego limitado por la CPU, un tope algo por debajo de lo que
 //! el equipo sostiene deja a la CPU tiempo libre en cada fotograma, lo que podría bajar su
 //! temperatura y estabilizar el 1 % low. Nada de esto está comprobado: la sugerencia se muestra
-//! para probarla con `framerush bench` y **nunca se aplica sola**.
+//! para probarla con `framerush fps`, relanzando el juego, y **nunca se aplica sola**.
 //!
 //! Regla (propuesta de diseño, 2026-11-29; no viene de ninguna documentación):
 //!
@@ -36,7 +36,7 @@ pub enum CapBasis {
     RefreshRate,
 }
 
-/// Tope sugerido. Es una hipótesis: hay que probarlo con `framerush bench`.
+/// Tope sugerido. Es una hipótesis: hay que probarlo midiendo con él y sin él.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FpsCapSuggestion {

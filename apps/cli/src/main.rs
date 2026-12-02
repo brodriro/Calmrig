@@ -512,21 +512,12 @@ fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core
     );
 }
 
-/// Cómo probar el tope `cap` con lo que hay en este SO.
-#[cfg(windows)]
+/// Cómo probar el tope `cap`. `bench` y «Medir» no sirven: no relanzan el juego, y CS2 lee el tope
+/// al arrancar (PLAN.md V40).
+#[cfg(any(windows, target_os = "linux"))]
 fn try_fps_cap(cap: u32) -> String {
     format!(
-        "pruébalo con framerush bench (p. ej. `framerush bench --game <exe> --appid <id> \
-         --fps-cap {cap}` si el juego tiene adaptador)"
-    )
-}
-
-/// Cómo probar el tope `cap` con lo que hay en este SO: `framerush bench` es solo de Windows.
-#[cfg(target_os = "linux")]
-fn try_fps_cap(cap: u32) -> String {
-    format!(
-        "pruébalo midiendo con `framerush fps` antes y después de poner un tope de {cap} FPS \
-         en el juego, varias veces cada uno, y compara"
+        "pruébalo midiendo con `framerush fps` con un tope de {cap} FPS y sin él, varias veces cada          uno y relanzando el juego al cambiarlo, y compara"
     )
 }
 

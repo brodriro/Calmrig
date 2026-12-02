@@ -469,7 +469,7 @@
   }
 
   /* fps-cap sugerido por la última captura (core::suggest_fps_cap): hipótesis para probar con
-     «Medir», nunca se aplica sola; «estimado» si no se conocen los Hz del monitor. */
+     `framerush fps`, nunca se aplica sola; «estimado» si no se conocen los Hz del monitor. */
   function perfCapNote(p) {
     const s = p.last && p.last.fpsCap; if (!s) return '';
     const msg = t(s.basis === 'refreshRate' ? 'perf-cap-hz' : 'perf-cap-low', { cap: s.cap, hz: s.refreshHz ?? '' });
