@@ -58,7 +58,7 @@ type Native = calmrig_platform::LinuxPlatform;
 #[cfg(any(windows, target_os = "linux"))]
 use turbo::{TurboArgs, turbo};
 
-/// Sube los FPS limitando procesos de fondo por niveles.
+/// Calma los programas de fondo mientras juegas, por niveles.
 #[derive(Debug, Parser)]
 #[command(name = "calmrig", version, about)]
 struct Cli {
