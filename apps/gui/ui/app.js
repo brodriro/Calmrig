@@ -1,5 +1,5 @@
 /*
- * Calmrig GUI (diseño final: design/v3-overlay-compact.html).
+ * Calmrig GUI (diseño final: design/calmrig-1-marea.html, con todo lo de v3-overlay-compact.html).
  * Ids de data-setting, valores y defaults: design/SETTINGS.md. Reglas de comportamiento: SETTINGS.md §4 y §6.
  * Todo lo que depende del equipo llega en el snapshot de CalmrigApi.load() (R8); aquí solo hay
  * textos de la interfaz y reglas del plan. Lo que el snapshot no trae se oculta o se muestra
@@ -202,9 +202,56 @@
     D.processes.forEach((p, i) => { if (S.chk[i]) { n++; ram += p.ramBytes; cpu += p.cpu || 0; } });
     /* impact-estimate: solo RAM y CPU, nunca cifras de FPS (PLAN §6). */
     DS('impact-estimate').forEach(e => { e.innerHTML = t('impact', { ram: `<b>${fmt(ram)}</b>`, cpu: `<b>${num(cpu)} %</b>`, n }); });
+    seaText();
     setText('.pm', t('checked-of', { n, total: D.processes.length }));
     setText('.stm', t('steam-recs-of', { n: S.stc.filter(Boolean).length, total: D.steamRecs.length }));
   }
+
+  /* ---------- Marea: oleaje del fondo ---------- */
+  function seaText() {
+    const calm = D.processes.filter(p => p.limited).length;
+    setText('.seaT', t(calm ? 'sea-calm' : 'sea-active', { n: calm || D.processes.length, rest: D.processes.length - calm }));
+    sea.wake();
+  }
+  /* Lo ya limitado no mueve el mar; lo marcado, la mitad: al marcar se ve venir la calma. */
+  const sea = (() => {
+    const cv = $('#sea'), cx = cv.getContext('2d');
+    const still = matchMedia('(prefers-reduced-motion:reduce)');
+    const COLORS = getComputedStyle(document.documentElement);
+    const LAYERS = [['--sea1', .5, 1], ['--sea2', .62, .8], ['--sea3', .78, .5]].map(([v, y, k]) => [COLORS.getPropertyValue(v).trim(), y, k]);
+    let amp = 0, time = 0, last = 0, raf = 0;
+    const target = () => {
+      let all = 0, up = 0;
+      D.processes.forEach((p, i) => { all += p.ramBytes; up += p.limited ? 0 : p.ramBytes * (S.chk[i] ? .5 : 1); });
+      return all ? 1 + 17 * up / all : 1;
+    };
+    /* Calmrig no debe gastar lo que ahorra: solo se anima con la ventana activa y sin juego en marcha. */
+    const moving = () => !still.matches && !document.hidden && document.hasFocus() && !(D && D.games.some(g => g.pids.length));
+    function draw() {
+      const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+      if (!w || !h) return;
+      const W = Math.round(w * dpr), H = Math.round(h * dpr);
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, w, h);
+      LAYERS.forEach(([color, y, k], i) => {
+        cx.beginPath(); cx.moveTo(0, h);
+        for (let x = 0; x <= w + 4; x += 4) {
+          cx.lineTo(x, h * y + amp * k * (Math.sin(x * .026 * (1 + i * .35) + time * (1 + i * .4) + i * 2) + .35 * Math.sin(x * .062 + time * 1.7 + i)));
+        }
+        cx.lineTo(w + 4, h); cx.fillStyle = color; cx.fill();
+      });
+    }
+    function frame(now) {
+      raf = 0;
+      if (!moving()) { amp = D ? target() : amp; draw(); return; }
+      if (now - last >= 33) { last = now; time += .035; amp += (target() - amp) * .08; draw(); }
+      raf = requestAnimationFrame(frame);
+    }
+    const wake = () => { if (!raf && D) raf = requestAnimationFrame(frame); };
+    ['focus', 'resize'].forEach(ev => window.addEventListener(ev, wake));
+    document.addEventListener('visibilitychange', wake);
+    return { wake };
+  })();
 
   /* ---------- Energía (P3) ---------- */
   function renderPower() {

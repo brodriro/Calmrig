@@ -225,6 +225,11 @@ available-from = Disponible desde { $level }
 vbs-blocked = Bloqueado: { $reason }
 no-processes = Ahora mismo no hay abierto ningún programa que Calmrig sepa optimizar.
 prot-summary = Protegidos abiertos: Calmrig nunca los toca · { $n }
+sea-active = { $n ->
+    [one] { $n } proceso de fondo activo
+   *[other] { $n } procesos de fondo activos
+}
+sea-calm = { $n } en calma · { $rest } activos
 impact = Se liberarían aprox. { $ram } de RAM y { $cpu } de CPU · { $n } marcados
 checked-of = { $n }/{ $total } marcados
 steam-recs-of = { $n }/{ $total } recomendaciones
