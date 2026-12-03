@@ -127,7 +127,7 @@ impl MockPlatform {
                 memory_bytes,
                 cpu_percent: None,
                 own: Some(true),
-                framerush: false,
+                calmrig: false,
                 packaged: false,
             },
             priority: Priority::Normal,

@@ -1,6 +1,6 @@
 //! Medición de FPS antes y después (PLAN.md It3.1): estadísticas de los tiempos por fotograma.
 
-use framerush_platform::FrameSample;
+use calmrig_platform::FrameSample;
 use serde::Serialize;
 
 /// Un fotograma es un tirón si su frametime supera este múltiplo de la mediana de la captura.

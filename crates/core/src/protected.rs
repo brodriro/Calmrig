@@ -74,10 +74,10 @@ const LIST: &[(Match, ProtectedReason)] = &[
     (Exact("vgc"), AntiCheat),
     (Prefix("faceit"), AntiCheat),
     (Prefix("eaanticheat"), AntiCheat),
-    // FrameRush
-    (Exact("framerush"), SelfApp),
-    (Exact("framerush-gui"), SelfApp),
-    (Exact("framerush-helper"), SelfApp),
+    // Calmrig
+    (Exact("calmrig"), SelfApp),
+    (Exact("calmrig-gui"), SelfApp),
+    (Exact("calmrig-helper"), SelfApp),
 ];
 
 /// Normaliza un nombre o ruta de proceso: último componente (con `/` o `\`), minúsculas y sin
@@ -142,9 +142,9 @@ mod tests {
 
     #[test]
     fn the_app_and_its_helper_are_protected() {
-        assert_eq!(protected_reason("framerush.exe"), Some(SelfApp));
-        assert_eq!(protected_reason("framerush-gui.exe"), Some(SelfApp));
-        assert_eq!(protected_reason("/usr/bin/framerush-helper"), Some(SelfApp));
+        assert_eq!(protected_reason("calmrig.exe"), Some(SelfApp));
+        assert_eq!(protected_reason("calmrig-gui.exe"), Some(SelfApp));
+        assert_eq!(protected_reason("/usr/bin/calmrig-helper"), Some(SelfApp));
     }
 
     #[test]

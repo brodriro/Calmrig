@@ -107,7 +107,7 @@ mod tests {
         if super::super::integrity_level(std::process::id()).is_some_and(|r| r >= HIGH_INTEGRITY) {
             return;
         }
-        let ex = DefenderExclusion::Path(PathBuf::from(r"C:\framerush-no-existe"));
+        let ex = DefenderExclusion::Path(PathBuf::from(r"C:\calmrig-no-existe"));
         assert!(matches!(has(&ex), Err(PlatformError::AccessDenied(_))));
         assert!(matches!(add(&ex), Err(PlatformError::AccessDenied(_))));
     }
@@ -119,13 +119,13 @@ mod tests {
     }
 
     /// Como administrador: añade una carpeta y un exe que no existen, comprueba que están y
-    /// los quita. `cargo test -p framerush-platform -- --ignored` desde una consola elevada.
+    /// los quita. `cargo test -p calmrig-platform -- --ignored` desde una consola elevada.
     #[test]
     #[ignore = "necesita admin y cambia Defender (lo deja como estaba)"]
     fn adds_and_removes_exclusions() {
         for ex in [
-            DefenderExclusion::Path(PathBuf::from(r"C:\framerush-prueba-exclusion")),
-            DefenderExclusion::Process(PathBuf::from(r"C:\framerush-prueba-exclusion\juego.exe")),
+            DefenderExclusion::Path(PathBuf::from(r"C:\calmrig-prueba-exclusion")),
+            DefenderExclusion::Process(PathBuf::from(r"C:\calmrig-prueba-exclusion\juego.exe")),
         ] {
             assert!(!has(&ex).unwrap(), "{ex:?} ya estaba");
             add(&ex).unwrap();

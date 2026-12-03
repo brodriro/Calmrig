@@ -1,4 +1,4 @@
-//! Las claves de `libraryfolders.vdf` y `appmanifest_*.acf` que usa FrameRush.
+//! Las claves de `libraryfolders.vdf` y `appmanifest_*.acf` que usa Calmrig.
 
 use keyvalues_parser::{Obj, Value};
 use std::path::PathBuf;

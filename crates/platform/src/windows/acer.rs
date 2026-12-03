@@ -15,7 +15,7 @@ const NAMESPACE: &str = r"root\WMI";
 const CLASS: &str = "AcerGamingFunction";
 const METHOD: &str = "GetGamingSysInfo";
 
-/// Sensores del EC que FrameRush lee (ids de `acer-wmi.c`).
+/// Sensores del EC que Calmrig lee (ids de `acer-wmi.c`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AcerSensor {
     /// Temperatura de la CPU en °C.

@@ -5,7 +5,7 @@
 //! guarda tal cual y solo responde de que el archivo no se corrompa.
 
 use anyhow::{Context, Result};
-use framerush_core::Lang;
+use calmrig_core::Lang;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,8 +26,8 @@ pub type Profiles = BTreeMap<u32, Profile>;
 
 fn path(lang: Lang) -> Result<PathBuf> {
     let dir = data_dir().context(lang.pick(
-        "no hay carpeta de datos: fija FRAMERUSH_DATA_DIR",
-        "no data folder: set FRAMERUSH_DATA_DIR",
+        "no hay carpeta de datos: fija CALMRIG_DATA_DIR",
+        "no data folder: set CALMRIG_DATA_DIR",
     ))?;
     Ok(dir.join("profiles.json"))
 }
@@ -104,7 +104,7 @@ mod tests {
 
     fn dir(name: &str) -> PathBuf {
         let d =
-            std::env::temp_dir().join(format!("framerush-profiles-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("calmrig-profiles-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

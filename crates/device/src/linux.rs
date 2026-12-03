@@ -28,7 +28,7 @@
 //! la GPU (pci.ids, cuya ruta depende de la distribución).
 
 use crate::DeviceProfile;
-use framerush_platform::{Battery, Core, CoreKind, Cpu, Gpu, GpuVendor, Os, PciId};
+use calmrig_platform::{Battery, Core, CoreKind, Cpu, Gpu, GpuVendor, Os, PciId};
 use std::fs;
 use std::path::Path;
 
@@ -36,7 +36,7 @@ use std::path::Path;
 /// power-profiles-daemon (sin él, ninguno).
 #[cfg(target_os = "linux")]
 pub fn detect() -> DeviceProfile {
-    use framerush_platform::{DisplayControl, LinuxPlatform, PowerControl};
+    use calmrig_platform::{DisplayControl, LinuxPlatform, PowerControl};
     let mut device = detect_at(Path::new("/"));
     let platform = LinuxPlatform::new();
     device.power_plans = platform.power_plans().unwrap_or_default();
@@ -393,8 +393,8 @@ mod tests {
 
     impl Tree {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir()
-                .join(format!("framerush-device-{name}-{}", std::process::id()));
+            let root =
+                std::env::temp_dir().join(format!("calmrig-device-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             Self(root)
         }

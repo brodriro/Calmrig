@@ -1,4 +1,4 @@
-//! Frecuencia efectiva de la CPU en Windows (contadores PDH de `framerush_platform`), para que
+//! Frecuencia efectiva de la CPU en Windows (contadores PDH de `calmrig_platform`), para que
 //! una medición muestre el throttling térmico junto a la temperatura.
 
 use crate::{Kind, Label, Reading, Sensor, SensorProvider};
@@ -7,11 +7,11 @@ use crate::{Kind, Label, Reading, Sensor, SensorProvider};
 pub(crate) const SOURCE: &str = "PDH";
 
 /// «CPU · frecuencia» con los contadores de «Processor Information».
-pub(crate) struct CpuFrequency(framerush_platform::CpuFrequency);
+pub(crate) struct CpuFrequency(calmrig_platform::CpuFrequency);
 
 impl CpuFrequency {
     pub(crate) fn open() -> Option<Self> {
-        framerush_platform::CpuFrequency::open().ok().map(Self)
+        calmrig_platform::CpuFrequency::open().ok().map(Self)
     }
 }
 

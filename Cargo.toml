@@ -10,13 +10,13 @@ publish = false
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-framerush-core = { path = "crates/core" }
-framerush-device = { path = "crates/device" }
-framerush-platform = { path = "crates/platform" }
-framerush-rules = { path = "crates/rules" }
-framerush-sensors = { path = "crates/sensors" }
-framerush-games = { path = "crates/games" }
-framerush-steam = { path = "crates/steam" }
+calmrig-core = { path = "crates/core" }
+calmrig-device = { path = "crates/device" }
+calmrig-platform = { path = "crates/platform" }
+calmrig-rules = { path = "crates/rules" }
+calmrig-sensors = { path = "crates/sensors" }
+calmrig-games = { path = "crates/games" }
+calmrig-steam = { path = "crates/steam" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -44,10 +44,14 @@ nvml-wrapper = "0.13"
 # GUI (Tauri 2 estable; la 3 aún es alpha).
 tauri = { version = "2.12", features = ["tray-icon"] }
 tauri-build = "2.7"
+# Icono de Windows de la CLI y el helper (la misma que ya usa tauri-build).
+tauri-winres = "0.3.7"
 # Notificaciones del sistema para las alertas térmicas (It3.6), plugin oficial.
 tauri-plugin-notification = "2.8"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-global-shortcut = "2.4"
+# Icono del juego como `data:` para la UI (la CSP no deja leer archivos); ya lo usa Tauri.
+base64 = "0.23"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [workspace.lints.rust]

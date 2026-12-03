@@ -1,6 +1,6 @@
 [package]
-name = "framerush-sensors"
-description = "Sensores de temperatura y ventiladores de FrameRush."
+name = "calmrig-sensors"
+description = "Sensores de temperatura y ventiladores de Calmrig."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-framerush-platform.workspace = true
+calmrig-platform.workspace = true
 nvml-wrapper.workspace = true
 thiserror.workspace = true
 

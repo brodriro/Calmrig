@@ -5,8 +5,8 @@
     "targets": ["deb", "appimage"],
     "publisher": "brodriro",
     "homepage": "https://github.com/brodriro/FrameRush",
-    "shortDescription": "Sube los FPS limitando procesos de fondo mientras juegas.",
-    "externalBin": ["binaries/framerush", "binaries/framerush-helper"],
+    "shortDescription": "Calma los programas de fondo mientras juegas.",
+    "externalBin": ["binaries/calmrig", "binaries/calmrig-helper"],
     "linux": {
       "deb": {
         "recommends": ["pkexec | policykit-1"]

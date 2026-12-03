@@ -1,4 +1,4 @@
-//! Nombres de las sesiones ETW abiertas, para encontrar las de FrameRush que quedaron huérfanas
+//! Nombres de las sesiones ETW abiertas, para encontrar las de Calmrig que quedaron huérfanas
 //! (su PresentMon o su helper murieron sin cerrarlas).
 //!
 //! `QueryAllTracesW` solo devuelve las sesiones que el llamante puede consultar: todas si está

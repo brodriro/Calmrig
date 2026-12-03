@@ -1,4 +1,4 @@
-//! Tecla global y pitido para `framerush bench`: el usuario marca el inicio de cada recorrido
+//! Tecla global y pitido para `calmrig bench`: el usuario marca el inicio de cada recorrido
 //! sin salir del juego, y un pitido le dice cuándo está lista la prueba.
 //!
 //! - `RegisterHotKey` con ventana `NULL`: el `WM_HOTKEY` llega a la cola del hilo que la

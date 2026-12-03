@@ -4,15 +4,16 @@
 //! no hay ningún valor de muestra.
 
 use anyhow::{Context, Result, bail};
-use framerush_core::{
+use base64::prelude::{BASE64_STANDARD, Engine};
+use calmrig_core::{
     Category, EntryStatus, FileStore, JournalStore, Lang, Level, MemoryOp, Plan, PlanOptions,
     ProtectedReason, Snapshot, Subject, defaults, plan, protected_reason,
 };
-use framerush_device::{CoreKind, DeviceProfile, Sourced};
-use framerush_platform::{Os, ProcessInfo, Target, scan_processes};
-use framerush_sensors::{Kind, Label, Reading, Sensor};
+use calmrig_device::{CoreKind, DeviceProfile, Sourced};
+use calmrig_platform::{Os, ProcessInfo, Target, scan_processes};
+use calmrig_sensors::{Kind, Label, Reading, Sensor};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,7 +68,7 @@ struct Caps {
 fn fps_source() -> Option<&'static str> {
     #[cfg(windows)]
     {
-        framerush_platform::WindowsPlatform::new()
+        calmrig_platform::WindowsPlatform::new()
             .frame_capture_available()
             .then_some("presentmon")
     }
@@ -168,7 +169,7 @@ struct DisplayView {
 }
 
 /// Resoluciones distintas de los modos del monitor, de mayor a menor.
-fn resolutions(d: &framerush_platform::Display) -> Vec<(u32, u32)> {
+fn resolutions(d: &calmrig_platform::Display) -> Vec<(u32, u32)> {
     let mut out: Vec<(u32, u32)> = d.modes.iter().map(|m| (m.width, m.height)).collect();
     out.sort_unstable_by(|a, b| b.cmp(a));
     out.dedup();
@@ -199,8 +200,8 @@ struct Row {
     desc: String,
     category: &'static str,
     /// Acción en Extremo; la UI la degrada a suspender en los demás niveles (SETTINGS §4.2).
-    action: framerush_core::Action,
-    risk: framerush_core::Risk,
+    action: calmrig_core::Action,
+    risk: calmrig_core::Risk,
     min_level: Level,
     ram_bytes: u64,
     /// `null` si el SO no da el uso de CPU.
@@ -236,11 +237,11 @@ pub struct SensorInfo {
 pub(crate) struct Inputs {
     pub os: Os,
     pub device: DeviceProfile,
-    pub rules: Vec<framerush_core::Rule>,
+    pub rules: Vec<calmrig_core::Rule>,
     pub processes: Vec<ProcessInfo>,
     pub snapshot: Snapshot,
     pub tweaks: Tweaks,
-    pub caps: framerush_platform::CapabilitySet,
+    pub caps: calmrig_platform::CapabilitySet,
 }
 
 /// Fases de la carga, en orden: cada una se avisa al terminar (`progress` en la GUI).
@@ -262,15 +263,15 @@ fn inputs_with(phase: &dyn Fn(&'static str), lang: Lang) -> Result<Inputs> {
     let device = native_device(os);
     phase("device");
     // Más el paquete firmado de la carpeta de datos (It4.2); si se ignora, queda en el log.
-    let (rules, pack) = framerush_rules::installed(framerush_platform::data_dir().as_deref())
-        .context(lang.pick(
+    let (rules, pack) =
+        calmrig_rules::installed(calmrig_platform::data_dir().as_deref()).context(lang.pick(
             "las reglas embebidas no son válidas",
             "the embedded rules are not valid",
         ))?;
     match pack {
-        framerush_rules::PackStatus::Absent => {}
-        framerush_rules::PackStatus::Loaded { .. } => tracing::info!("{pack}"),
-        framerush_rules::PackStatus::Ignored(_) => tracing::warn!("{pack}"),
+        calmrig_rules::PackStatus::Absent => {}
+        calmrig_rules::PackStatus::Loaded { .. } => tracing::info!("{pack}"),
+        calmrig_rules::PackStatus::Ignored(_) => tracing::warn!("{pack}"),
     }
     phase("rules");
     let processes = scan_processes().context(lang.pick(
@@ -362,18 +363,18 @@ pub fn build(sensors: SensorInfo, phase: &dyn Fn(&'static str), lang: Lang) -> R
     }
     let (mut games, games_note) = steam_games(&processes, lang);
     phase("steam");
-    let recs = framerush_rules::recommendations().context(lang.pick(
+    let recs = calmrig_rules::recommendations().context(lang.pick(
         "las recomendaciones embebidas no son válidas",
         "the embedded recommendations are not valid",
     ))?;
     for g in &mut games {
-        g.recommendations = framerush_core::recommendations_for(&recs, &device, Some(g.appid))
+        g.recommendations = calmrig_core::recommendations_for(&recs, &device, Some(g.appid))
             .into_iter()
             .filter(|r| r.when.appid.is_some())
             .map(|r| RecView::new(r, lang))
             .collect();
     }
-    let recommendations = framerush_core::recommendations_for(&recs, &device, None)
+    let recommendations = calmrig_core::recommendations_for(&recs, &device, None)
         .into_iter()
         .map(|r| RecView::new(r, lang))
         .collect();
@@ -397,7 +398,7 @@ pub fn build(sensors: SensorInfo, phase: &dyn Fn(&'static str), lang: Lang) -> R
         vbs_blocked: plans.iter().find_map(|p| {
             p.blocked_tweaks
                 .iter()
-                .find(|(t, _)| *t == framerush_platform::Tweak::VbsHvciOff)
+                .find(|(t, _)| *t == calmrig_platform::Tweak::VbsHvciOff)
                 .map(|(_, why)| why.clone())
         }),
         protected: protected(&processes),
@@ -415,9 +416,9 @@ pub fn build(sensors: SensorInfo, phase: &dyn Fn(&'static str), lang: Lang) -> R
 /// Nombres para el selector. Si varios planes se llaman igual (copias de «Alto rendimiento»,
 /// por ejemplo), cada uno lleva los 8 primeros caracteres de su id (el GUID en Windows) o,
 /// si también coinciden, el id entero.
-fn plan_labels(plans: &[framerush_platform::PowerPlan]) -> Vec<String> {
+fn plan_labels(plans: &[calmrig_platform::PowerPlan]) -> Vec<String> {
     const SHORT: usize = 8;
-    let short = |p: &framerush_platform::PowerPlan| p.id.chars().take(SHORT).collect::<String>();
+    let short = |p: &calmrig_platform::PowerPlan| p.id.chars().take(SHORT).collect::<String>();
     plans
         .iter()
         .map(|p| {
@@ -503,7 +504,7 @@ fn device_view(d: &DeviceProfile, gpu_pref: Option<&str>) -> Device {
                 resolutions: resolutions(x),
             })
             .collect(),
-        refresh_hz: framerush_core::game_refresh_hz(d),
+        refresh_hz: calmrig_core::game_refresh_hz(d),
         battery: d.battery.map(|b| BatteryView {
             discharging: b.discharging,
         }),
@@ -613,10 +614,10 @@ fn protected(processes: &[ProcessInfo]) -> Vec<Protected> {
     out
 }
 
-/// Carpeta de datos, la misma que la CLI: `FRAMERUSH_DATA_DIR` o la del SO
-/// ([`framerush_platform::data_dir`]).
+/// Carpeta de datos, la misma que la CLI: `CALMRIG_DATA_DIR` o la del SO
+/// ([`calmrig_platform::data_dir`]).
 pub(crate) fn data_dir() -> Option<PathBuf> {
-    framerush_platform::data_dir()
+    calmrig_platform::data_dir()
 }
 
 #[derive(Debug, Serialize)]
@@ -624,6 +625,8 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
 struct GameView {
     appid: u32,
     name: String,
+    /// Icono como `data:image/jpeg`; sin él, la UI pinta la inicial del juego.
+    icon: Option<String>,
     /// Exe en ejecución o, si no lo está, la carpeta del juego.
     exe: String,
     /// Steam lo da como juego en marcha (`RunningAppID`) o tiene procesos bajo su carpeta.
@@ -646,7 +649,7 @@ struct RecView {
 }
 
 impl RecView {
-    fn new(r: &framerush_core::Recommendation, lang: Lang) -> Self {
+    fn new(r: &calmrig_core::Recommendation, lang: Lang) -> Self {
         Self {
             title: r.title_in(lang).to_owned(),
             steps: r.steps_in(lang).to_vec(),
@@ -669,11 +672,11 @@ struct AdapterView {
 
 fn adapter_view(
     root: &std::path::Path,
-    app: &framerush_steam::App,
+    app: &calmrig_steam::App,
     lang: Lang,
 ) -> Option<AdapterView> {
-    let adapter = framerush_games::adapter(app.appid)?;
-    let files = adapter.config_files(framerush_games::Install {
+    let adapter = calmrig_games::adapter(app.appid)?;
+    let files = adapter.config_files(calmrig_games::Install {
         dir: &app.dir,
         steam_root: root,
     });
@@ -721,16 +724,16 @@ const APPID_SOURCE: &str = "SteamAppId";
 const APPID_SOURCE: &str = "Steam";
 
 /// Juegos instalados en Steam, o `None` si Steam no está instalado.
-fn steam_apps() -> framerush_steam::Result<Option<Vec<framerush_steam::App>>> {
+fn steam_apps() -> calmrig_steam::Result<Option<Vec<calmrig_steam::App>>> {
     Ok(steam_library()?.map(|(_, apps)| apps))
 }
 
 /// Carpeta de Steam y sus juegos.
-fn steam_library() -> framerush_steam::Result<Option<(PathBuf, Vec<framerush_steam::App>)>> {
-    let Some(root) = framerush_steam::locate()? else {
+fn steam_library() -> calmrig_steam::Result<Option<(PathBuf, Vec<calmrig_steam::App>)>> {
+    let Some(root) = calmrig_steam::locate()? else {
         return Ok(None);
     };
-    let apps = framerush_steam::installed_apps(&root)?.apps;
+    let apps = calmrig_steam::installed_apps(&root)?.apps;
     Ok(Some((root, apps)))
 }
 
@@ -738,7 +741,7 @@ fn steam_library() -> framerush_steam::Result<Option<(PathBuf, Vec<framerush_ste
 pub(crate) fn steam_install(
     appid: u32,
     lang: Lang,
-) -> Result<Option<(PathBuf, framerush_steam::App)>> {
+) -> Result<Option<(PathBuf, calmrig_steam::App)>> {
     let Some((root, apps)) =
         steam_library().context(lang.pick("no se pudo leer Steam", "could not read Steam"))?
     else {
@@ -751,8 +754,8 @@ pub(crate) fn steam_install(
 }
 
 /// Procesos de la carpeta del juego, salvo los protegidos (su anticheat puede vivir ahí).
-fn targets(app: &framerush_steam::App, processes: &[ProcessInfo]) -> Vec<Target> {
-    framerush_steam::game_processes(app, processes)
+fn targets(app: &calmrig_steam::App, processes: &[ProcessInfo]) -> Vec<Target> {
+    calmrig_steam::game_processes(app, processes)
         .into_iter()
         .filter(|p| protected_reason(&p.name).is_none())
         .map(|p| p.target.clone())
@@ -762,10 +765,10 @@ fn targets(app: &framerush_steam::App, processes: &[ProcessInfo]) -> Vec<Target>
 /// Procesos del juego de Steam en marcha (`RunningAppID`, todos los de su carpeta): quedan
 /// fuera del plan. Si Steam no se puede leer no hay juego; el motivo ya va en `gamesNote`.
 fn running_game(processes: &[ProcessInfo]) -> Vec<Target> {
-    let read = || -> framerush_steam::Result<Vec<Target>> {
+    let read = || -> calmrig_steam::Result<Vec<Target>> {
         let apps = steam_apps()?.unwrap_or_default();
-        let running = framerush_steam::running_app_id()?;
-        Ok(framerush_steam::detect(&apps, running, None)
+        let running = calmrig_steam::running_app_id()?;
+        Ok(calmrig_steam::detect(&apps, running, None)
             .map(|(app, _)| targets(app, processes))
             .unwrap_or_default())
     };
@@ -782,7 +785,7 @@ pub(crate) fn detected_game(
     let apps = steam_apps()
         .context(lang.pick("no se pudo leer Steam", "could not read Steam"))?
         .unwrap_or_default();
-    let running = framerush_steam::running_app_id().with_context(|| {
+    let running = calmrig_steam::running_app_id().with_context(|| {
         lang.pick(
             format!("no se pudo leer {APPID_SOURCE}"),
             format!("could not read {APPID_SOURCE}"),
@@ -790,7 +793,7 @@ pub(crate) fn detected_game(
     })?;
     let foreground = foreground_exe();
     Ok(
-        framerush_steam::detect(&apps, running, foreground.as_deref()).and_then(|(app, _)| {
+        calmrig_steam::detect(&apps, running, foreground.as_deref()).and_then(|(app, _)| {
             let t = targets(app, processes);
             (!t.is_empty()).then_some((app.appid, t))
         }),
@@ -799,9 +802,9 @@ pub(crate) fn detected_game(
 
 #[cfg(windows)]
 fn foreground_exe() -> Option<PathBuf> {
-    use framerush_platform::ProcessControl;
+    use calmrig_platform::ProcessControl;
     // Sin ventana en primer plano (o sin permiso para leerla) solo queda `RunningAppID`.
-    framerush_platform::WindowsPlatform::new()
+    calmrig_platform::WindowsPlatform::new()
         .foreground()
         .ok()
         .flatten()
@@ -811,8 +814,8 @@ fn foreground_exe() -> Option<PathBuf> {
 /// macOS: la ventana delantera de la capa normal de CoreGraphics (`macos/foreground.rs`).
 #[cfg(target_os = "macos")]
 fn foreground_exe() -> Option<PathBuf> {
-    use framerush_platform::ProcessControl;
-    framerush_platform::MacosPlatform::new()
+    use calmrig_platform::ProcessControl;
+    calmrig_platform::MacosPlatform::new()
         .foreground()
         .ok()
         .flatten()
@@ -840,22 +843,29 @@ pub(crate) fn game_targets(
         .unwrap_or_default())
 }
 
+fn icon_url(root: &Path, appid: u32) -> Option<String> {
+    let jpeg = std::fs::read(calmrig_steam::icon(root, appid)?).ok()?;
+    let data = BASE64_STANDARD.encode(jpeg);
+    Some(format!("data:image/jpeg;base64,{data}"))
+}
+
 /// Juegos de Steam y, si no hay, el motivo. La GUI está en primer plano cuando se pide el
 /// snapshot, así que aquí solo cuenta `RunningAppID`.
 fn steam_games(processes: &[ProcessInfo], lang: Lang) -> (Vec<GameView>, Option<String>) {
-    let read = || -> framerush_steam::Result<Option<Vec<GameView>>> {
+    let read = || -> calmrig_steam::Result<Option<Vec<GameView>>> {
         let Some((root, apps)) = steam_library()? else {
             return Ok(None);
         };
-        let running = framerush_steam::running_app_id()?;
-        let detected = framerush_steam::detect(&apps, running, None).map(|(a, _)| a.appid);
+        let running = calmrig_steam::running_app_id()?;
+        let detected = calmrig_steam::detect(&apps, running, None).map(|(a, _)| a.appid);
         let mut games: Vec<GameView> = apps
             .iter()
             .map(|app| {
-                let procs = framerush_steam::game_processes(app, processes);
+                let procs = calmrig_steam::game_processes(app, processes);
                 GameView {
                     appid: app.appid,
                     name: app.name.clone(),
+                    icon: icon_url(&root, app.appid),
                     exe: procs
                         .first()
                         .map_or(&app.dir, |p| &p.target.exe_path)
@@ -1001,8 +1011,8 @@ pub fn sensor_views(sensors: &[Sensor]) -> Vec<SensorView> {
 /// Vista Estado (It5.6): lo aplicado en la sesión y cómo está el equipo ahora.
 #[derive(Debug, Serialize)]
 pub struct StatusView {
-    session: Vec<framerush_core::StatusLine>,
-    system: Vec<framerush_core::StateLine>,
+    session: Vec<calmrig_core::StatusLine>,
+    system: Vec<calmrig_core::StateLine>,
 }
 
 /// Lee el journal y vuelve a detectar el equipo (plan, Hz y VBS pueden haber cambiado).
@@ -1017,7 +1027,7 @@ pub fn status(lang: Lang) -> Result<StatusView> {
 /// Vista Estado con un `device` ya detectado (el diagnóstico no lo detecta dos veces).
 pub(crate) fn status_of(device: &DeviceProfile, lang: Lang) -> Result<StatusView> {
     let session = match data_dir() {
-        Some(dir) => framerush_core::status_lines(
+        Some(dir) => calmrig_core::status_lines(
             &FileStore::new(dir.join("session.json"))
                 .load()
                 .context(lang.pick("no se pudo leer el journal", "could not read the journal"))?,
@@ -1025,41 +1035,41 @@ pub(crate) fn status_of(device: &DeviceProfile, lang: Lang) -> Result<StatusView
         ),
         None => vec![],
     };
-    let mut system = framerush_core::system_state(device, lang);
+    let mut system = calmrig_core::system_state(device, lang);
     system.extend(game_configs(lang));
     Ok(StatusView { session, system })
 }
 
 /// Config de cada juego de Steam instalado con adaptador (`game-config-lock`).
 #[cfg(windows)]
-fn game_configs(lang: Lang) -> Vec<framerush_core::StateLine> {
+fn game_configs(lang: Lang) -> Vec<calmrig_core::StateLine> {
     let Ok(Some((root, apps))) = steam_library() else {
         return vec![];
     };
-    let w = framerush_platform::WindowsPlatform::new();
+    let w = calmrig_platform::WindowsPlatform::new();
     apps.iter()
-        .filter_map(|app| framerush_games::adapter(app.appid).map(|a| (a, app)))
+        .filter_map(|app| calmrig_games::adapter(app.appid).map(|a| (a, app)))
         .flat_map(|(adapter, app)| {
-            let files = adapter.config_files(framerush_games::Install {
+            let files = adapter.config_files(calmrig_games::Install {
                 dir: &app.dir,
                 steam_root: &root,
             });
-            framerush_core::game_config_state(&w, adapter.name(), &files, lang)
+            calmrig_core::game_config_state(&w, adapter.name(), &files, lang)
         })
         .collect()
 }
 
 #[cfg(not(windows))]
-fn game_configs(_lang: Lang) -> Vec<framerush_core::StateLine> {
+fn game_configs(_lang: Lang) -> Vec<calmrig_core::StateLine> {
     vec![]
 }
 
 /// Perfil del equipo con la plataforma nativa (R8), como en la CLI.
 #[cfg(windows)]
 pub(crate) fn native_device(os: Os) -> DeviceProfile {
-    let mut device = framerush_device::detect(&framerush_platform::WindowsPlatform::new(), os);
+    let mut device = calmrig_device::detect(&calmrig_platform::WindowsPlatform::new(), os);
     // El umbral de slowdown viene de NVML (sensores), no de la plataforma.
-    if let Ok(nvidia) = framerush_sensors::NvidiaGpus::open() {
+    if let Ok(nvidia) = calmrig_sensors::NvidiaGpus::open() {
         nvidia.fill_slowdown(&mut device.gpus);
     }
     device
@@ -1068,9 +1078,9 @@ pub(crate) fn native_device(os: Os) -> DeviceProfile {
 /// Perfil del equipo con sysfs y procfs (R8).
 #[cfg(target_os = "linux")]
 pub(crate) fn native_device(_os: Os) -> DeviceProfile {
-    let mut device = framerush_device::linux::detect();
+    let mut device = calmrig_device::linux::detect();
     // El umbral de slowdown viene de NVML (sensores), como en Windows.
-    if let Ok(nvidia) = framerush_sensors::NvidiaGpus::open() {
+    if let Ok(nvidia) = calmrig_sensors::NvidiaGpus::open() {
         nvidia.fill_slowdown(&mut device.gpus);
     }
     device
@@ -1079,7 +1089,7 @@ pub(crate) fn native_device(_os: Os) -> DeviceProfile {
 /// Perfil del equipo con sysctl, Metal e IOKit (R8).
 #[cfg(target_os = "macos")]
 pub(crate) fn native_device(os: Os) -> DeviceProfile {
-    framerush_device::detect(&framerush_platform::MacosPlatform::new(), os)
+    calmrig_device::detect(&calmrig_platform::MacosPlatform::new(), os)
 }
 
 /// En otros SO no hay plataforma nativa: solo el SO.
@@ -1088,18 +1098,18 @@ pub(crate) fn native_device(os: Os) -> DeviceProfile {
     DeviceProfile::undetected(os)
 }
 
-type Tweaks = Vec<framerush_platform::Tweak>;
+type Tweaks = Vec<calmrig_platform::Tweak>;
 
 /// Plataforma nativa (en macOS aún no hay motor).
 #[cfg(windows)]
-type Native = framerush_platform::WindowsPlatform;
+type Native = calmrig_platform::WindowsPlatform;
 #[cfg(target_os = "linux")]
-type Native = framerush_platform::LinuxPlatform;
+type Native = calmrig_platform::LinuxPlatform;
 
 /// Feral GameMode está en el bus de sesión o se puede activar (`linux-gamemode`).
 #[cfg(target_os = "linux")]
 fn native_gamemode() -> bool {
-    use framerush_platform::GameTuning;
+    use calmrig_platform::GameTuning;
     Native::new().gamemode_available()
 }
 
@@ -1110,8 +1120,8 @@ fn native_gamemode() -> bool {
 
 /// Ajustes que admite la plataforma, los que piden admin y sus capacidades.
 #[cfg(any(windows, target_os = "linux"))]
-fn native_caps() -> (Tweaks, Tweaks, framerush_platform::CapabilitySet) {
-    use framerush_platform::{Capabilities, SystemTweaks};
+fn native_caps() -> (Tweaks, Tweaks, calmrig_platform::CapabilitySet) {
+    use calmrig_platform::{Capabilities, SystemTweaks};
     let w = Native::new();
     let all = w.supported_tweaks();
     let admin = all
@@ -1123,25 +1133,25 @@ fn native_caps() -> (Tweaks, Tweaks, framerush_platform::CapabilitySet) {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn native_caps() -> (Tweaks, Tweaks, framerush_platform::CapabilitySet) {
-    (vec![], vec![], framerush_platform::CapabilitySet::default())
+fn native_caps() -> (Tweaks, Tweaks, calmrig_platform::CapabilitySet) {
+    (vec![], vec![], calmrig_platform::CapabilitySet::default())
 }
 
 /// Servicios de las reglas que existen en este equipo, con su estado (SCM en Windows, systemd
 /// en Linux).
 #[cfg(any(windows, target_os = "linux"))]
 fn native_services(
-    rules: &[framerush_core::Rule],
+    rules: &[calmrig_core::Rule],
     os: Os,
-) -> Vec<(String, framerush_platform::ServiceState)> {
-    framerush_core::scan_services(&Native::new(), rules, os).0
+) -> Vec<(String, calmrig_platform::ServiceState)> {
+    calmrig_core::scan_services(&Native::new(), rules, os).0
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
 fn native_services(
-    _rules: &[framerush_core::Rule],
+    _rules: &[calmrig_core::Rule],
     _os: Os,
-) -> Vec<(String, framerush_platform::ServiceState)> {
+) -> Vec<(String, calmrig_platform::ServiceState)> {
     vec![]
 }
 
@@ -1149,7 +1159,7 @@ fn native_services(
 #[cfg(test)]
 mod label_tests {
     use super::plan_labels;
-    use framerush_platform::PowerPlan;
+    use calmrig_platform::PowerPlan;
 
     fn plan(id: &str, name: &str) -> PowerPlan {
         PowerPlan {
@@ -1190,7 +1200,7 @@ mod tests {
     /// juegos de su Steam y ningún dato de muestra.
     #[test]
     fn this_machine_builds_a_snapshot() {
-        let sources = framerush_sensors::detect();
+        let sources = calmrig_sensors::detect();
         let phases = std::cell::RefCell::new(vec![]);
         let view = build(
             SensorInfo {
@@ -1211,7 +1221,7 @@ mod tests {
         let games = json["games"].as_array().unwrap();
         assert_eq!(games.is_empty(), !json["gamesNote"].is_null());
         // En inglés, cada fila lleva la descripción en inglés de su regla.
-        let rules = framerush_rules::embedded().unwrap();
+        let rules = calmrig_rules::embedded().unwrap();
         for row in json["processes"].as_array().unwrap() {
             let rule = rules.iter().find(|r| r.id == row["id"]).unwrap();
             assert_eq!(row["desc"], rule.description_in(Lang::En), "{row}");

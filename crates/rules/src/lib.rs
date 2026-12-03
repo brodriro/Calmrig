@@ -6,7 +6,7 @@
 //! resultado se valida entero: la lista de protegidos y los invariantes de `core` no se pueden
 //! anular desde TOML.
 
-use framerush_core::{Action, Category, Lang, Level, Recommendation, Risk, Rule, is_protected};
+use calmrig_core::{Action, Category, Lang, Level, Recommendation, Risk, Rule, is_protected};
 use serde::Deserialize;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -398,7 +398,7 @@ description = \"x\"
     fn onedrive_covers_the_offline_mode_process() {
         let rules = embedded().unwrap();
         let onedrive = rules.iter().find(|r| r.id == "onedrive").unwrap();
-        let os = framerush_platform::Os::Windows;
+        let os = calmrig_platform::Os::Windows;
         assert!(onedrive.matches_process(os, "OneDrive.exe"));
         assert!(onedrive.matches_process(
             os,
@@ -412,12 +412,12 @@ description = \"x\"
     fn linux_names_match_processes_and_units() {
         let rules = embedded().unwrap();
         let rule = |id: &str| rules.iter().find(|r| r.id == id).unwrap();
-        let os = framerush_platform::Os::Linux;
+        let os = calmrig_platform::Os::Linux;
         assert!(rule("desktop-indexer").matches_process(os, "/usr/libexec/tracker-miner-fs-3"));
         assert!(rule("firefox").matches_process(os, "/usr/lib/firefox-esr/firefox-esr"));
         assert!(rule("spooler").matches_service(os, "cups.service"));
         assert!(rule("apt-daily").matches_service(os, "apt-daily-upgrade.timer"));
-        assert!(!rule("spooler").matches_service(framerush_platform::Os::Windows, "cups.service"));
+        assert!(!rule("spooler").matches_service(calmrig_platform::Os::Windows, "cups.service"));
     }
 
     #[test]
@@ -444,12 +444,12 @@ description = \"x\"
     /// fabricante que está instalado, y solo en un portátil.
     #[test]
     fn oem_software_recommendations_follow_installed_apps() {
-        use framerush_core::recommendations_for;
-        use framerush_device::samples;
+        use calmrig_core::recommendations_for;
+        use calmrig_device::samples;
         let recs = recommendations().unwrap();
         let oem = |apps: &[&str], laptop: Option<bool>| -> Vec<String> {
             let mut d = samples::hybrid_laptop();
-            d.os = framerush_platform::Os::Windows;
+            d.os = calmrig_platform::Os::Windows;
             d.laptop = laptop;
             d.installed_apps = apps.iter().map(|a| (*a).to_owned()).collect();
             recommendations_for(&recs, &d, None)
@@ -502,12 +502,12 @@ when = { apps = [\" \"] }
 
     #[test]
     fn embedded_recommendations_are_valid_and_filtered_by_device() {
-        use framerush_core::recommendations_for;
-        use framerush_device::samples;
+        use calmrig_core::recommendations_for;
+        use calmrig_device::samples;
         let recs = recommendations().unwrap();
         assert_eq!(recs.len(), 13);
         let mut d = samples::hybrid_laptop();
-        d.os = framerush_platform::Os::Windows;
+        d.os = calmrig_platform::Os::Windows;
         d.laptop = Some(true);
         let ids = |appid| -> Vec<String> {
             recommendations_for(&recs, &d, appid)
@@ -526,7 +526,7 @@ when = { apps = [\" \"] }
         assert!(ids(Some(730)).contains(&"nvidia-panel-cs2".to_owned()));
         // AMD: solo con una GPU de AMD, y Anti-Lag 2 solo con CS2.
         let mut amd = samples::amd_desktop_linux();
-        amd.os = framerush_platform::Os::Windows;
+        amd.os = calmrig_platform::Os::Windows;
         let amd_ids = |appid| -> Vec<String> {
             recommendations_for(&recs, &amd, appid)
                 .into_iter()
@@ -579,7 +579,7 @@ source = \" \"
 
     #[test]
     fn user_dir_overrides_embedded_rules() {
-        let dir = std::env::temp_dir().join(format!("framerush-rules-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-rules-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("mine.toml"), SAMPLE).unwrap();
         std::fs::write(dir.join("notes.txt"), "no es toml").unwrap();

@@ -1,6 +1,6 @@
 [package]
-name = "framerush-device"
-description = "DeviceProfile: inventario real del equipo para FrameRush."
+name = "calmrig-device"
+description = "DeviceProfile: inventario real del equipo para Calmrig."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,11 +8,11 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-framerush-platform.workspace = true
+calmrig-platform.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
-framerush-platform = { workspace = true, features = ["mock"] }
+calmrig-platform = { workspace = true, features = ["mock"] }
 
 [features]
 # Perfiles de ejemplo para los tests de otros crates.

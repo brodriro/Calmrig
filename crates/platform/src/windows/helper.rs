@@ -1,7 +1,7 @@
 //! Helper elevado (PLAN.md It2.1): un proceso aparte, lanzado con UAC cuando hace falta, que
 //! aplica y restaura solo los ajustes que piden admin.
 //!
-//! - El cliente (CLI o GUI, sin elevar) lanza `framerush-helper` con el verbo `runas` y le pasa
+//! - El cliente (CLI o GUI, sin elevar) lanza `calmrig-helper` con el verbo `runas` y le pasa
 //!   un nombre de pipe aleatorio, su PID y el SID de su usuario.
 //! - El helper crea el pipe con una DACL que solo deja entrar a ese usuario (y a SYSTEM), sin
 //!   clientes remotos, y solo acepta como cliente a ese PID. El cliente comprueba a su vez que
@@ -439,7 +439,7 @@ fn pipe_name() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    format!(r"\\.\pipe\framerush-helper-{}-{nanos}", std::process::id())
+    format!(r"\\.\pipe\calmrig-helper-{}-{nanos}", std::process::id())
 }
 
 /// SID del usuario de este proceso, como cadena (`S-1-5-21-…`).

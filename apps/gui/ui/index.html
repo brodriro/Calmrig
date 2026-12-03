@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FrameRush</title>
+<title>Calmrig</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div class="win" role="dialog" aria-label="FrameRush">
- <div class="bar" data-tauri-drag-region><b>FRAMERUSH</b><span class="sp"></span>
-  <button class="ib" data-setting="always-on-top" aria-pressed="false" title="Mantener siempre encima" data-l10n-id="mantener-siempre-encima">📌</button><button class="ib" data-win="minimize" title="Minimizar" data-l10n-id="minimizar">—</button><button class="ib" data-win="close" title="Cerrar FrameRush" data-l10n-id="cerrar-framerush">✕</button>
+<div class="win" role="dialog" aria-label="Calmrig">
+ <div class="bar" data-tauri-drag-region><svg class="logo" viewBox="4 10 56 44" aria-hidden="true"><path d="M9 32C11 10 17 10 19.5 32S27 49 29.5 32 34.5 24 37 32 41 33 43 32H55" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg><b>calmrig</b><span class="sp"></span>
+  <button class="ib" data-setting="always-on-top" aria-pressed="false" title="Mantener siempre encima" data-l10n-id="mantener-siempre-encima">📌</button><button class="ib" data-win="minimize" title="Minimizar" data-l10n-id="minimizar">—</button><button class="ib" data-win="close" title="Cerrar Calmrig" data-l10n-id="cerrar-calmrig">✕</button>
  </div>
- <div class="crash" data-setting="restore-after-crash" role="alert" hidden><span data-l10n-id="framerush-se-cerro-sin-deshacer">⚠ FrameRush se cerró sin deshacer sus cambios:</span> <span class="crashN"></span> <span data-l10n-id="siguen-activos">siguen activos.</span>
+ <div class="crash" data-setting="restore-after-crash" role="alert" hidden><span data-l10n-id="calmrig-se-cerro-sin-deshacer">⚠ Calmrig se cerró sin deshacer sus cambios:</span> <span class="crashN"></span> <span data-l10n-id="siguen-activos">siguen activos.</span>
   <span class="acts"><button class="btn sm pri" data-crash="restore" data-l10n-id="restaurar">Restaurar</button><button class="btn sm" data-crash="ignore" data-l10n-id="ignorar">Ignorar</button></span></div>
  <div class="bnr bat" data-setting="battery-warning" role="status" hidden data-l10n-id="estas-usando-la-bateria-enchufa">🔋 Estás usando la batería: enchufa el portátil para no perder rendimiento.</div>
  <div class="bnr rb" data-setting="reboot-required" role="status" hidden><span data-l10n-id="reinicia-el-equipo-para-que">⟳ Reinicia el equipo para que surtan efecto:</span> <span class="rbList"></span><span class="acts"><button class="btn sm" data-rb="later" data-l10n-id="mas-tarde">Más tarde</button></span></div>
@@ -20,16 +20,21 @@
   <label><input type="checkbox" id="cwAck"> <span data-l10n-id="entiendo-lo-que-deja-de">Entiendo lo que deja de funcionar</span></label>
   <button class="btn sm warn" data-cwok data-l10n-id="confirmar-y-aplicar">Confirmar y aplicar</button> <button class="btn sm" data-cw="cancel" data-l10n-id="cancelar">Cancelar</button></div>
 
- <div class="scroll">
-  <!-- General -->
+ <!-- General. Marea: el oleaje (canvas, decorativo) sale de la RAM de los procesos de fondo que siguen activos -->
+ <div class="sea">
+  <canvas id="sea" aria-hidden="true"></canvas>
   <div class="hero">
    <div class="cover" aria-hidden="true"></div>
    <div class="t"><select data-setting="game-target" aria-label="Juego" data-l10n-id="juego"></select><small><span class="gameExe"></span><span class="gamePid"></span></small></div>
    <div class="fps"><b class="fpsNow">—</b><small>FPS</small></div>
   </div>
   <svg class="spark" viewBox="0 0 396 26" preserveAspectRatio="none" aria-hidden="true"><polyline id="spk" data-w="396" data-h="26" fill="none" stroke="var(--ok)" stroke-width="1.5"/></svg>
+  <div class="seaTxt" aria-live="polite"><b class="seaT"></b><div class="impact" data-setting="impact-estimate"></div></div>
+ </div>
+ <div class="seg lv" data-setting="optimization-level" role="group" aria-label="Nivel de optimización" data-l10n-id="nivel-de-optimizacion"><button data-l="1" data-l10n-id="normal">Normal</button><button data-l="2" data-l10n-id="agresivo">Agresivo</button><button data-l="3" data-l10n-id="extremo">Extremo</button></div>
+
+ <div class="scroll">
   <div class="pad">
-   <div class="seg lv" data-setting="optimization-level" role="group" aria-label="Nivel de optimización" data-l10n-id="nivel-de-optimizacion"><button data-l="1" data-l10n-id="normal">Normal</button><button data-l="2" data-l10n-id="agresivo">Agresivo</button><button data-l="3" data-l10n-id="extremo">Extremo</button></div>
    <div class="lvNote"></div>
    <div class="strip" data-setting="sensor-temps">
     <div class="s"><small>CPU · <span class="cpuSrc"></span></small><b data-temp="cpu"></b></div>
@@ -39,7 +44,6 @@
    <div class="hw" data-setting="hardware-profile"></div>
    <div class="turbo"><button class="btn pri" data-setting="launch-game" data-l10n-id="jugar-ahora-turbo">▶ Jugar ahora (Turbo)</button></div>
    <p class="note" data-l10n-id="abre-el-juego-pausa-los">Abre el juego, pausa los programas de fondo y los reanuda al salir.</p>
-   <div class="impact" data-setting="impact-estimate" aria-live="polite"></div>
    <div class="acw" data-setting="anti-cheat-warning" hidden></div>
   </div>
 
@@ -47,7 +51,7 @@
    <summary><span data-l10n-id="procesos">Procesos</span> <span class="m pm"></span></summary>
    <div class="body">
     <div class="ptools"><button class="btn sm" data-setting="run-as-admin"></button><button class="btn sm" data-setting="process-refresh" title="Vuelve a mirar qué programas hay abiertos; lo que ya marcaste se mantiene" data-l10n-id="actualizar-lista">↻ Actualizar lista</button><span class="note" data-setting="kill-policy" data-l10n-id="cerrar-procesos-solo-en-extremo">Cerrar procesos: solo en Extremo y con riesgo bajo; si no, se pausan (*)</span></div>
-    <div class="frz" data-setting="foreign-frozen" role="status" hidden><div class="frzHead"><span data-l10n-id="congelados-por-otro-programa">⏸ Congelados por otro programa (no fue FrameRush): no responden hasta que se reanuden.</span><button class="btn sm pri" data-frz="all" data-l10n-id="reanudar-todos">Reanudar todos</button></div><div class="frzList"></div></div>
+    <div class="frz" data-setting="foreign-frozen" role="status" hidden><div class="frzHead"><span data-l10n-id="congelados-por-otro-programa">⏸ Congelados por otro programa (no fue Calmrig): no responden hasta que se reanuden.</span><button class="btn sm pri" data-frz="all" data-l10n-id="reanudar-todos">Reanudar todos</button></div><div class="frzList"></div></div>
     <div id="rows" data-setting="process-selection"></div>
    </div>
   </details>
@@ -56,8 +60,7 @@
    <summary><span data-l10n-id="turbo">Turbo</span> <span class="m" data-l10n-id="pausa-los-programas-de-fondo">pausa los programas de fondo mientras juegas</span></summary>
    <div class="body">
     <div class="row"><div><span data-l10n-id="no-pausar-nunca">No pausar nunca</span><small data-l10n-id="nombres-separados-por-comas-por">Nombres separados por comas · por defecto, las apps de voz detectadas</small></div><input type="text" value="" data-setting="keep-alive-list" aria-label="Programas que nunca se pausan" data-l10n-id="programas-que-nunca-se-pausan"></div>
-    <div class="row"><div><span data-l10n-id="buscar-programas-nuevos-cada">Buscar programas nuevos cada</span><small data-l10n-id="pausa-tambien-lo-que-se">Pausa también lo que se abra durante la partida</small></div><select data-setting="turbo-rescan"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">120 s</option></select>
-     <select data-setting="perf-rounds" aria-label="Rondas A/B" data-l10n-id="rondas-de-medicion"><option value="2">2 × A/B</option><option value="3" selected>3 × A/B</option><option value="5">5 × A/B</option></select></div>
+    <div class="row"><div><span data-l10n-id="buscar-programas-nuevos-cada">Buscar programas nuevos cada</span><small data-l10n-id="pausa-tambien-lo-que-se">Pausa también lo que se abra durante la partida</small></div><select data-setting="turbo-rescan"><option value="30">30 s</option><option value="60" selected>60 s</option><option value="120">120 s</option></select></div>
     <div data-cap="win">
      <div class="row" data-min="agresivo"><div><span data-l10n-id="liberar-ram-de-los-programas">Liberar RAM de los programas de fondo</span><small data-l10n-id="les-retira-la-memoria-que">Les retira la memoria que no están usando · solo antes de abrir el juego · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="memory-trim"></div>
      <div class="row" data-min="agresivo"><div><span data-l10n-id="vaciar-la-memoria-en-espera">Vaciar la memoria en espera (standby)</span><small data-l10n-id="puede-reducir-los-tirones-desde">Solo antes de abrir el juego: con el juego en marcha provocó tirones · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="standby-purge"></div>
@@ -76,10 +79,10 @@
     <div class="row" data-cap="gpu"><div><span data-l10n-id="tarjeta-grafica-del-juego">Tarjeta gráfica del juego</span><small class="gpuNote"></small></div>
      <select data-setting="gpu-preference"></select></div>
     <div data-cap="win">
-     <div class="row" data-min="agresivo"><div><span data-l10n-id="prioridad-alta-siempre">Prioridad Alta siempre</span><small data-l10n-id="windows-abre-el-juego-con">Windows abre el juego con prioridad Alta aunque FrameRush no esté abierto · hasta Restaurar · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="game-priority-persistent"></div>
+     <div class="row" data-min="agresivo"><div><span data-l10n-id="prioridad-alta-siempre">Prioridad Alta siempre</span><small data-l10n-id="windows-abre-el-juego-con">Windows abre el juego con prioridad Alta aunque Calmrig no esté abierto · hasta Restaurar · desde Agresivo</small></div><input type="checkbox" class="tg" data-setting="game-priority-persistent"></div>
      <div class="row" data-min="normal" data-optin><div><span data-l10n-id="desactivar-optimizaciones-de-pantalla-completa">Desactivar optimizaciones de pantalla completa</span><small data-l10n-id="opcional-solo-para-este-juego">Opcional · solo para este juego · puede empeorar juegos DX12</small></div><input type="checkbox" class="tg" data-setting="fullscreen-optimizations-off"></div>
     </div>
-    <div class="row" data-min="normal"><div><span data-l10n-id="usar-gamemode">Usar Feral GameMode</span><small data-l10n-id="gamemode-nota">Registra el juego mientras dure la sesión · la prioridad del juego de FrameRush manda</small></div><input type="checkbox" class="tg" data-setting="linux-gamemode" checked></div>
+    <div class="row" data-min="normal"><div><span data-l10n-id="usar-gamemode">Usar Feral GameMode</span><small data-l10n-id="gamemode-nota">Registra el juego mientras dure la sesión · la prioridad del juego de Calmrig manda</small></div><input type="checkbox" class="tg" data-setting="linux-gamemode" checked></div>
     <div class="adapter" data-adapter>
      <div class="grp"><span data-l10n-id="ajustes-del-juego">Ajustes del juego ·</span> <span class="adName"></span> <small class="adAc"></small></div>
      <div class="row"><div><span data-l10n-id="ajustes-de-video-recomendados">Ajustes de vídeo recomendados</span><small><span class="adCfg"></span> <span data-l10n-id="opcional-se-eligen-segun-tu">· opcional: se eligen según tu equipo</span></small></div><input type="checkbox" class="tg" data-setting="game-config-tune"></div>
@@ -103,7 +106,7 @@
    <summary><span data-l10n-id="energia">Energía</span> <span class="m pwrCur"></span></summary>
    <div class="body"><div class="seg" data-setting="power-plan" style="display:flex;flex-wrap:wrap"></div><p class="note pwrNote"></p>
     <div data-cap="win">
-     <div class="row" data-min="agresivo"><div><span data-l10n-id="plan-de-energia-framerush-max">Plan de energía «FrameRush Max»</span><small data-l10n-id="cpu-siempre-al-100-todos">CPU siempre al 100 %, todos los núcleos activos y sin ahorro de energía en PCIe ni USB · solo enchufado · se borra con Restaurar</small></div><input type="checkbox" class="tg" data-setting="custom-power-plan"></div>
+     <div class="row" data-min="agresivo"><div><span data-l10n-id="plan-de-energia-calmrig-max">Plan de energía «Calmrig Max»</span><small data-l10n-id="cpu-siempre-al-100-todos">CPU siempre al 100 %, todos los núcleos activos y sin ahorro de energía en PCIe ni USB · solo enchufado · se borra con Restaurar</small></div><input type="checkbox" class="tg" data-setting="custom-power-plan"></div>
      <div class="row" data-min="agresivo"><div><span data-l10n-id="pantalla-a-su-frecuencia-maxima">Pantalla a su frecuencia máxima (Hz)</span><small class="hzNote"></small></div><input type="checkbox" class="tg" data-setting="refresh-rate-max"></div>
     </div>
    </div>
@@ -126,8 +129,8 @@
     <div class="grp" data-l10n-id="extremo-requiere-reinicio">Extremo · requiere reinicio</div>
     <div class="row" data-min="extremo"><div><span data-l10n-id="programacion-de-gpu-acelerada-por">Programación de GPU acelerada por hardware (HAGS)</span> <span class="rbb" data-l10n-id="reinicio">reinicio</span><small data-l10n-id="resultado-variable-mide-tus-fps">Resultado variable: mide tus FPS antes y después</small></div><input type="checkbox" class="tg" data-setting="hags"></div>
     <div class="row" data-min="extremo"><div><span data-l10n-id="desactivar-vbs-hvci-y-el-2">Desactivar VBS/HVCI y el hipervisor</span> <span class="rbb" data-l10n-id="reinicio-2">reinicio</span><small data-l10n-id="reduce-la-seguridad-de-windows">Reduce la seguridad de Windows · pide confirmación: dejan de funcionar WSL2, Docker, Hyper-V y los emuladores que usan WHPX</small><small class="vbsAc c-bad" hidden></small></div><input type="checkbox" class="tg" data-setting="vbs-hvci-off"></div>
-    <div class="row" data-min="extremo"><div><span data-l10n-id="desactivar-el-reposo-de-la">Desactivar el reposo de la CPU (C-states)</span><small data-l10n-id="dentro-del-plan-framerush-max">Dentro del plan «FrameRush Max», sin reiniciar · efecto en los FPS sin medir y más calor: vigila las alertas de temperatura</small><small class="c-warn cstNote" hidden data-l10n-id="activa-framerush-max-para-usarlo">Activa «FrameRush Max» para usarlo</small></div><input type="checkbox" class="tg" data-setting="cstates-off"></div>
-    <div class="row" data-min="agresivo" data-optin><div><span data-l10n-id="cpu-boost-off-title">Desactivar el turbo de la CPU</span><small data-l10n-id="cpu-boost-off-sub">Dentro del plan «FrameRush Max», sin reiniciar · baja la temperatura y también la velocidad máxima de la CPU; efecto en los FPS sin medir: pruébalo con framerush bench</small><small class="c-warn cstNote" hidden data-l10n-id="activa-framerush-max-para-usarlo">Activa «FrameRush Max» para usarlo</small></div><input type="checkbox" class="tg" data-setting="cpu-boost-off"></div>
+    <div class="row" data-min="extremo"><div><span data-l10n-id="desactivar-el-reposo-de-la">Desactivar el reposo de la CPU (C-states)</span><small data-l10n-id="dentro-del-plan-calmrig-max">Dentro del plan «Calmrig Max», sin reiniciar · efecto en los FPS sin medir y más calor: vigila las alertas de temperatura</small><small class="c-warn cstNote" hidden data-l10n-id="activa-calmrig-max-para-usarlo">Activa «Calmrig Max» para usarlo</small></div><input type="checkbox" class="tg" data-setting="cstates-off"></div>
+    <div class="row" data-min="agresivo" data-optin><div><span data-l10n-id="cpu-boost-off-title">Desactivar el turbo de la CPU</span><small data-l10n-id="cpu-boost-off-sub">Dentro del plan «Calmrig Max», sin reiniciar · baja la temperatura y también la velocidad máxima de la CPU; efecto en los FPS sin medir: pruébalo con calmrig bench</small><small class="c-warn cstNote" hidden data-l10n-id="activa-calmrig-max-para-usarlo">Activa «Calmrig Max» para usarlo</small></div><input type="checkbox" class="tg" data-setting="cpu-boost-off"></div>
    </div>
   </details>
 
@@ -179,7 +182,7 @@
    <div class="body">
     <div class="row"><div data-l10n-id="perfil-activo">Perfil activo</div><select data-setting="profile"></select></div>
     <div class="row"><div data-l10n-id="guardar-como-perfil-del-juego">Guardar como perfil del juego</div><button class="btn sm" data-setting="profile-save" data-l10n-id="guardar">Guardar</button></div>
-    <div class="row"><div><span data-l10n-id="aplicar-el-perfil-al-abrir">Aplicar el perfil al abrir el juego</span><small data-l10n-id="cuando-lo-abres-fuera-de">Cuando lo abres fuera de FrameRush, por ejemplo desde Steam</small></div><input type="checkbox" class="tg" data-setting="profile-auto-apply" checked></div>
+    <div class="row"><div><span data-l10n-id="aplicar-el-perfil-al-abrir">Aplicar el perfil al abrir el juego</span><small data-l10n-id="cuando-lo-abres-fuera-de">Cuando lo abres fuera de Calmrig, por ejemplo desde Steam</small></div><input type="checkbox" class="tg" data-setting="profile-auto-apply" checked></div>
     <div class="row"><div><span data-l10n-id="deshacer-al-cerrar-el-juego">Deshacer al cerrar el juego</span><small data-l10n-id="deshace-los-cambios-temporales-los">Deshace los cambios temporales; los permanentes solo con Restaurar. Lo pausado por Turbo se reanuda siempre</small></div><input type="checkbox" class="tg" data-setting="auto-revert-on-exit" checked></div>
     <div class="row"><div><span data-l10n-id="modo-simulacion">Modo simulación</span><small data-l10n-id="cuenta-los-cambios-que-se">Cuenta los cambios que se harían, sin tocar nada</small></div><input type="checkbox" class="tg" data-setting="dry-run"></div>
     <div class="row"><div><span data-l10n-id="resumen">Resumen</span><small data-l10n-id="lo-elegido-lo-aplicado-y">Lo elegido, lo aplicado y cómo está el equipo ahora</small></div><button class="btn sm" data-setting="status-view" data-l10n-id="ver-resumen">Ver resumen</button></div>
@@ -194,7 +197,7 @@
   </details>
 
   <details>
-   <summary><span data-l10n-id="pasos-manuales">Pasos manuales</span> <span class="m" data-l10n-id="lo-que-framerush-no-puede">lo que FrameRush no puede hacer por ti</span></summary>
+   <summary><span data-l10n-id="pasos-manuales">Pasos manuales</span> <span class="m" data-l10n-id="lo-que-calmrig-no-puede">lo que Calmrig no puede hacer por ti</span></summary>
    <div class="body mr" data-setting="manual-recommendations"></div>
   </details>
  </div>
@@ -203,7 +206,7 @@
   <div class="sess" data-setting="session-status"><span class="d"></span><span class="sessT"></span></div>
   <div class="btns">
    <button class="btn" data-setting="undo-last" disabled title="Deshacer la última aplicación" aria-label="Deshacer la última aplicación" data-l10n-id="deshacer-la-ultima-aplicacion">↶</button>
-   <button class="btn" data-setting="restore" disabled title="Deshace todos los cambios de FrameRush que se puedan deshacer" data-l10n-id="restaurar-2">↺ Restaurar</button>
+   <button class="btn" data-setting="restore" disabled title="Deshace todos los cambios de Calmrig que se puedan deshacer" data-l10n-id="restaurar-2">↺ Restaurar</button>
    <button class="btn pri" data-setting="apply"><span class="lbl" data-l10n-id="aplicar-optimizacion">Aplicar optimización</span><kbd data-setting="shortcut-apply">Ctrl+↵</kbd></button>
   </div>
  </div>
@@ -211,12 +214,12 @@
  <!-- Estados de espera (design/estados-espera.html, variante C): cargar, aplicar, deshacer, restaurar y UAC -->
  <div class="wait" id="wait" hidden>
   <div class="waitCard" role="status" aria-live="polite">
-   <div class="waitBrand" hidden>FRAMERUSH</div>
+   <div class="waitBrand" hidden>calmrig</div>
    <div class="ring"><svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true"><circle class="bg" cx="44" cy="44" r="38"/><circle class="fg" cx="44" cy="44" r="38"/></svg><div class="num"></div></div>
    <h2 class="waitTitle"></h2>
    <div class="waitNow"></div>
    <div class="waitDots" aria-hidden="true"></div>
-   <div class="waitUac" hidden><span aria-hidden="true">🛡</span><span><b data-l10n-id="wait-uac-title">Esperando permiso de administrador.</b> <span data-l10n-id="wait-uac-help">Acepta el aviso de Windows para seguir. Si lo rechazas, FrameRush sigue sin permisos de administrador.</span></span></div>
+   <div class="waitUac" hidden><span aria-hidden="true">🛡</span><span><b data-l10n-id="wait-uac-title">Esperando permiso de administrador.</b> <span data-l10n-id="wait-uac-help">Acepta el aviso de Windows para seguir. Si lo rechazas, Calmrig sigue sin permisos de administrador.</span></span></div>
   </div>
  </div>
 </div>

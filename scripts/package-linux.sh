@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Genera el .deb y el AppImage de FrameRush (GUI, CLI y helper), sin firmar.
+# Genera el .deb y el AppImage de Calmrig (GUI, CLI y helper), sin firmar.
 #
 # Compila en release la CLI y el helper, los copia como sidecars de Tauri
 # (`binaries/<nombre>-<triple>`, que el bundle deja en `usr/bin` junto a la GUI) y ejecuta
@@ -24,10 +24,10 @@ if [ -z "$target" ]; then
     exit 1
 fi
 
-cargo build --release --locked -p framerush-cli -p framerush-helper
+cargo build --release --locked -p calmrig-cli -p calmrig-helper
 
 mkdir -p "$tauri/binaries"
-for name in framerush framerush-helper; do
+for name in calmrig calmrig-helper; do
     install -m 0755 "$target/release/$name" "$tauri/binaries/$name-$triple"
 done
 

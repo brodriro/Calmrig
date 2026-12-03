@@ -356,8 +356,8 @@ mod tests {
             cpu_idle_off: true,
             cpu_boost_off: true,
         };
-        let custom = create_custom_power_plan(&active.id, "FrameRush test", options).unwrap();
-        assert_eq!(custom.name, "FrameRush test");
+        let custom = create_custom_power_plan(&active.id, "Calmrig test", options).unwrap();
+        assert_eq!(custom.name, "Calmrig test");
         let guid = parse_guid(&custom.id).unwrap();
         let read = |(subgroup, setting, _): (GUID, GUID, u32), ac: bool| {
             let mut value = u32::MAX;

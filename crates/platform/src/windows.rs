@@ -155,7 +155,7 @@ impl WindowsPlatform {
     fn refuse_own(&self, target: &Target) -> Result<()> {
         if target.pid == std::process::id() || Some(target.pid) == self.helper_pid {
             Err(PlatformError::AccessDenied(
-                "FrameRush no actúa sobre sus propios procesos".into(),
+                "Calmrig no actúa sobre sus propios procesos".into(),
             ))
         } else {
             Ok(())
@@ -210,7 +210,7 @@ impl WindowsPlatform {
 /// Medición de FPS con PresentMon (PLAN.md It3.1, módulo `presentmon`). Abre una sesión ETW:
 /// sin admin ni el grupo «Performance Log Users» pasa por el helper si hay uno.
 impl WindowsPlatform {
-    /// `true` si PresentMon está instalado junto a FrameRush.
+    /// `true` si PresentMon está instalado junto a Calmrig.
     pub fn frame_capture_available(&self) -> bool {
         presentmon::locate().is_some()
     }
@@ -240,7 +240,7 @@ impl WindowsPlatform {
     pub fn live_frames(&self, target: &Target) -> Result<LiveFrames> {
         self.revalidate(target)?;
         let exe = presentmon::locate().ok_or(PlatformError::Unsupported(
-            "medir FPS: PresentMon no está junto a FrameRush",
+            "medir FPS: PresentMon no está junto a Calmrig",
         ))?;
         Ok(LiveFrames {
             source: LiveSource::Here(presentmon::Live::start(&exe, target.pid)?),
@@ -253,7 +253,7 @@ impl WindowsPlatform {
         presentmon::check_seconds(seconds)?;
         self.revalidate(target)?;
         let exe = presentmon::locate().ok_or(PlatformError::Unsupported(
-            "medir FPS: PresentMon no está junto a FrameRush",
+            "medir FPS: PresentMon no está junto a Calmrig",
         ))?;
         presentmon::run(&exe, target.pid, seconds)
     }
@@ -1513,7 +1513,7 @@ mod tests {
     #[test]
     fn game_files_keep_and_clear_the_read_only_attribute() {
         let w = WindowsPlatform::new();
-        let dir = std::env::temp_dir().join(format!("framerush-game-files-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-game-files-{}", std::process::id()));
         let path = dir.join("cfg").join("video.txt");
         assert_eq!(w.read_game_file(&path).unwrap(), None);
         w.write_game_file(&path, "a", true).unwrap();
@@ -1591,7 +1591,7 @@ mod tests {
         let w = WindowsPlatform::new();
         assert!(w.compat_flags(Path::new("game.exe")).is_err());
         assert!(w.disable_fullscreen_optimizations(Path::new("")).is_err());
-        let nowhere = Path::new(r"C:\FrameRush\no-existe\game.exe");
+        let nowhere = Path::new(r"C:\Calmrig\no-existe\game.exe");
         assert_eq!(w.compat_flags(nowhere).unwrap(), None);
         assert_eq!(w.gpu_preference(nowhere).unwrap(), None);
         assert!(w.gpu_preference(Path::new("game.exe")).is_err());
@@ -1622,12 +1622,12 @@ mod tests {
     fn persistent_priority_is_keyed_by_exe_name() {
         let w = WindowsPlatform::new();
         let saved = w
-            .read_persistent_priority(Path::new(r"C:\Games\FrameRush-no-existe.exe"))
+            .read_persistent_priority(Path::new(r"C:\Games\Calmrig-no-existe.exe"))
             .unwrap();
         assert_eq!(saved.len(), 1);
         assert!(
             saved[0].location.ends_with(
-                r"Image File Execution Options\FrameRush-no-existe.exe\PerfOptions\CpuPriorityClass"
+                r"Image File Execution Options\Calmrig-no-existe.exe\PerfOptions\CpuPriorityClass"
             ),
             "{}",
             saved[0].location

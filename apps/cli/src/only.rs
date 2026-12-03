@@ -16,7 +16,7 @@ use super::{
     REFRESH_RATE_MAX, is_rule_of_this_os, marked,
 };
 use anyhow::{Result, bail};
-use framerush_core::{Plan, Subject};
+use calmrig_core::{Plan, Subject};
 
 /// Id de design/SETTINGS.md de la prioridad del juego en caliente.
 const GAME_PRIORITY: &str = "game-priority";
@@ -50,7 +50,7 @@ const MEMORY: &str = "con el juego en marcha no se libera memoria (P17) y bench 
                       juego abierto";
 const EXE: &str = "es un ajuste del exe que se lee al arrancar el juego y bench no lo relanza";
 const GAME_CONFIG: &str = "va a la config del juego, que el juego lee al arrancar (el tope, con \
-                           `+exec framerush` en las opciones de lanzamiento); bench no relanza \
+                           `+exec calmrig` en las opciones de lanzamiento); bench no relanza \
                            el juego y restaurar el archivo no cambia el juego abierto";
 
 /// Qué ofrece este equipo en este nivel fuera de las filas del plan.
@@ -58,7 +58,7 @@ const GAME_CONFIG: &str = "va a la config del juego, que el juego lee al arranca
 pub(super) struct Offered {
     /// El nivel cambia el plan de energía (`power-plan`).
     pub level_plan: bool,
-    /// Se ofrece «FrameRush Max» (`custom-power-plan`).
+    /// Se ofrece «Calmrig Max» (`custom-power-plan`).
     pub custom_plan: bool,
     /// Se ofrece `cstates-off` (Extremo con el plan propio).
     pub cstates: bool,
@@ -267,8 +267,8 @@ pub(super) fn pick(only: &[String], plan: &Plan, offered: Offered, flags: Flags)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_core::{Action, Category, Level, MemoryOp, PlanItem, Risk};
-    use framerush_platform::{ProcessInfo, StartTime, Target, Tweak};
+    use calmrig_core::{Action, Category, Level, MemoryOp, PlanItem, Risk};
+    use calmrig_platform::{ProcessInfo, StartTime, Target, Tweak};
     use std::path::PathBuf;
 
     fn row(id: &str, processes: bool, default_checked: bool) -> PlanItem {
@@ -283,7 +283,7 @@ mod tests {
                 memory_bytes: 0,
                 cpu_percent: None,
                 own: Some(true),
-                framerush: false,
+                calmrig: false,
                 packaged: false,
             }])
         } else {

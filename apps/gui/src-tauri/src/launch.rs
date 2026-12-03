@@ -3,8 +3,8 @@
 //! acción. La UI la ejecuta; aquí no se aplica nada.
 
 use crate::snapshot::detected_game;
-use framerush_core::Lang;
-use framerush_platform::Target;
+use calmrig_core::Lang;
+use calmrig_platform::Target;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -120,13 +120,13 @@ pub fn spawn(app: AppHandle) {
         let mut seen: Option<(u32, Vec<Target>)> = None;
         // Un fallo al leer Steam o los procesos no es un juego cerrado ni lanzado: se salta.
         let read = |seen: &mut Option<(u32, Vec<Target>)>| -> Option<Option<u32>> {
-            let processes = framerush_platform::scan_processes().ok()?;
+            let processes = calmrig_platform::scan_processes().ok()?;
             let alive = seen
                 .as_ref()
-                .is_some_and(|(_, t)| framerush_core::game_running(t, &processes));
+                .is_some_and(|(_, t)| calmrig_core::game_running(t, &processes));
             if !alive {
                 // El error se descarta: el idioma da igual.
-                *seen = detected_game(&processes, framerush_core::Lang::Es).ok()?;
+                *seen = detected_game(&processes, calmrig_core::Lang::Es).ok()?;
             }
             Some(seen.as_ref().map(|(id, _)| *id))
         };

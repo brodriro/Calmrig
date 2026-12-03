@@ -4,14 +4,14 @@
 //! `apps/gui/ui/app.js`) y P8 (`steamwebhelper` y el overlay de Steam, sin implementar);
 //! tareas.md las lista.
 
-use framerush_core::{
+use calmrig_core::{
     Action, ApplyRequest, Category, Engine, EngineError, FileStore, GameBoost, JournalStore, Level,
     MemoryOp, OsNames, Plan, PlanItem, PlanOptions, Risk, Rule, Scope, Snapshot,
     persistent_priority_default, plan,
 };
-use framerush_device::{DeviceProfile, samples};
-use framerush_platform::mock::MockPlatform;
-use framerush_platform::{
+use calmrig_device::{DeviceProfile, samples};
+use calmrig_platform::mock::MockPlatform;
+use calmrig_platform::{
     GameTuning, Os, Priority, ProcessControl, ServiceControl, ServiceState, Tweak,
 };
 use std::path::PathBuf;
@@ -52,7 +52,7 @@ fn plan_for(level: Level, snap: &Snapshot, rules: &[Rule], options: &PlanOptions
 /// Journal propio del test en la carpeta temporal.
 fn store(name: &str) -> FileStore {
     let path: PathBuf = std::env::temp_dir().join(format!(
-        "framerush-precedence-{name}-{}.json",
+        "calmrig-precedence-{name}-{}.json",
         std::process::id()
     ));
     let _ = std::fs::remove_file(&path);
@@ -245,7 +245,7 @@ fn fso_off_is_persistent_and_respects_existing_flags() {
     assert_eq!(report.done(), 2, "{report:?}");
     assert_eq!(
         m.compat_flags(&exe).unwrap().as_deref(),
-        Some(framerush_platform::mock::MOCK_FSO_FLAG)
+        Some(calmrig_platform::mock::MOCK_FSO_FLAG)
     );
     engine.revert_session().unwrap();
     assert!(m.compat_flags(&exe).unwrap().is_some(), "persistente");
@@ -267,7 +267,7 @@ fn fso_off_is_persistent_and_respects_existing_flags() {
 /// Normal, sobrevive al cierre del juego y Restaurar deja el valor de antes.
 #[test]
 fn p1_persistent_priority_is_high_only_and_persistent() {
-    use framerush_platform::mock::{MOCK_HIGH_PRIORITY, mock_priority_location};
+    use calmrig_platform::mock::{MOCK_HIGH_PRIORITY, mock_priority_location};
     assert!(!persistent_priority_default(Level::Normal, Priority::High));
     assert!(persistent_priority_default(Level::Agresivo, Priority::High));
     assert!(persistent_priority_default(
@@ -309,7 +309,7 @@ fn p1_persistent_priority_is_high_only_and_persistent() {
 /// `gpu-preference = alto` es persistente y no pisa una preferencia que el usuario ya tenía.
 #[test]
 fn gpu_preference_is_persistent_and_respects_the_users() {
-    use framerush_platform::mock::MOCK_HIGH_PERFORMANCE_GPU;
+    use calmrig_platform::mock::MOCK_HIGH_PERFORMANCE_GPU;
     let m = MockPlatform::new(4);
     let s = store("gpu");
     let engine = Engine::new(&m, &s);
@@ -342,8 +342,8 @@ fn gpu_preference_is_persistent_and_respects_the_users() {
 /// valor por defecto: la GPU con más VRAM dedicada, y solo con más de una GPU (R8, P15).
 #[test]
 fn p13_forcing_the_dedicated_gpu_is_gpu_preference_alto() {
-    use framerush_core::defaults;
-    use framerush_platform::mock::MOCK_HIGH_PERFORMANCE_GPU;
+    use calmrig_core::defaults;
+    use calmrig_platform::mock::MOCK_HIGH_PERFORMANCE_GPU;
 
     let mut laptop = samples::hybrid_laptop();
     let alto = |d: &DeviceProfile| defaults::gpu_preference(d).map(|g| g.id.clone());
@@ -513,12 +513,12 @@ fn p15_rows_only_exist_for_what_the_device_has() {
     assert!(p.items.is_empty());
 }
 
-/// P3: `power-plan` elige la base y `custom-power-plan` la duplica como "FrameRush Max" y
+/// P3: `power-plan` elige la base y `custom-power-plan` la duplica como "Calmrig Max" y
 /// activa el duplicado; Restaurar activa el plan original y borra el duplicado.
 #[test]
 fn p3_custom_power_plan_duplicates_the_level_plan() {
-    use framerush_core::{CUSTOM_POWER_PLAN_NAME, defaults};
-    use framerush_platform::PowerControl;
+    use calmrig_core::{CUSTOM_POWER_PLAN_NAME, defaults};
+    use calmrig_platform::PowerControl;
 
     let laptop = samples::hybrid_laptop();
     let base = defaults::custom_power_plan_base(Level::Agresivo, &laptop)

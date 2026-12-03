@@ -1,6 +1,6 @@
 [package]
-name = "framerush-games"
-description = "Adaptadores por juego de FrameRush."
+name = "calmrig-games"
+description = "Adaptadores por juego de Calmrig."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,13 +8,13 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-framerush-core.workspace = true
-framerush-device.workspace = true
+calmrig-core.workspace = true
+calmrig-device.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-framerush-device = { workspace = true, features = ["samples"] }
-framerush-platform.workspace = true
+calmrig-device = { workspace = true, features = ["samples"] }
+calmrig-platform.workspace = true
 
 [lints]
 workspace = true

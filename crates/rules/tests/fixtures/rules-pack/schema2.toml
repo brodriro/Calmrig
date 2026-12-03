@@ -2,7 +2,7 @@
 [pack]
 schema = 2
 version = 3
-min_framerush = "0.1.0"
+min_calmrig = "0.1.0"
 
 [[rule]]
 id = "onedrive"

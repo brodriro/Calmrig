@@ -12,14 +12,14 @@
 use crate::journal::{Change, Entry, EntryStatus, Journal, JournalError, JournalStore};
 use crate::protected::is_protected;
 use crate::{Action, Lang, MemoryOp, PlanItem, Scope, Subject};
-use framerush_platform::{
+use calmrig_platform::{
     CustomPlanOptions, DefenderExclusion, Platform, PlatformError, PowerPlan, Priority, Target,
     Tweak,
 };
 use std::path::Path;
 
 /// Nombre del plan de energía propio (`custom-power-plan`, PLAN.md P3).
-pub const CUSTOM_POWER_PLAN_NAME: &str = "FrameRush Max";
+pub const CUSTOM_POWER_PLAN_NAME: &str = "Calmrig Max";
 
 /// Prioridad que se pone al bajar la de un proceso de fondo (propuesta de diseño, PLAN.md §6).
 pub const LOWERED_PRIORITY: Priority = Priority::BelowNormal;
@@ -51,7 +51,7 @@ pub struct GameBoost {
     /// `priority` es Normal (P1); ver [`crate::persistent_priority_default`].
     pub persistent_priority: bool,
     /// `linux-gamemode` (de sesión): registrar los procesos del juego en Feral GameMode. Se
-    /// registran antes de fijar `priority`, así que la prioridad de FrameRush manda (P16).
+    /// registran antes de fijar `priority`, así que la prioridad de Calmrig manda (P16).
     pub gamemode: bool,
 }
 
@@ -545,8 +545,8 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
                 Ok(false) => {}
                 Ok(true) => {
                     let why = self.skip(
-                        "ya estaba en Defender (no la puso FrameRush)",
-                        "already in Defender (not added by FrameRush)",
+                        "ya estaba en Defender (no la puso Calmrig)",
+                        "already in Defender (not added by Calmrig)",
                     );
                     self.note(report, describe(&change, self.lang), why);
                     return Ok(());
@@ -642,9 +642,9 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
             MemoryOp::Trim => match self.platform.processes() {
                 Err(e) => Outcome::Failed(e),
                 Ok(processes) => {
-                    // De fondo: ni FrameRush y sus hijos, ni la lista de protegidos.
+                    // De fondo: ni Calmrig y sus hijos, ni la lista de protegidos.
                     let background = processes.iter().filter(|p| {
-                        !is_protected(&p.name) && !p.framerush && p.target.pid != std::process::id()
+                        !is_protected(&p.name) && !p.calmrig && p.target.pid != std::process::id()
                     });
                     let (mut done, mut failed) = (0usize, 0usize);
                     for p in background {
@@ -748,8 +748,8 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
     }
 
     /// Reanuda procesos que congeló otro programa ([`crate::foreign_frozen`]). No pasa por el
-    /// journal: no es un cambio de FrameRush y no hay nada que deshacer. Lo que sí congeló
-    /// FrameRush se salta (se reanuda al deshacer su sesión).
+    /// journal: no es un cambio de Calmrig y no hay nada que deshacer. Lo que sí congeló
+    /// Calmrig se salta (se reanuda al deshacer su sesión).
     pub fn resume_foreign(&self, targets: &[Target]) -> Result<Report, EngineError> {
         let journal = self.store.load()?;
         let mut report = Report::default();
@@ -765,8 +765,8 @@ impl<'a, P: Platform, S: JournalStore> Engine<'a, P, S> {
                 .any(|e| matches!(&e.change, Change::Suspend { target: t } if t == target));
             let outcome = if ours {
                 self.skip(
-                    "lo congeló FrameRush: se reanuda al deshacer la sesión",
-                    "frozen by FrameRush: it resumes when the session is undone",
+                    "lo congeló Calmrig: se reanuda al deshacer la sesión",
+                    "frozen by Calmrig: it resumes when the session is undone",
                 )
             } else {
                 match self.platform.is_same_process(target) {
@@ -1394,8 +1394,8 @@ fn original_power_plan(journal: &Journal) -> Option<PowerPlan> {
 mod tests {
     use super::*;
     use crate::{Category, Level, Risk};
-    use framerush_platform::mock::MockPlatform;
-    use framerush_platform::{
+    use calmrig_platform::mock::MockPlatform;
+    use calmrig_platform::{
         CapabilitySet, DisplayControl, GameTuning, PowerControl, ProcessControl, ProcessInfo,
         ServiceControl, ServiceState,
     };
@@ -1693,7 +1693,7 @@ mod tests {
     /// tenía el usuario ni se registra ni se quita. Es persistente: el watchdog no la toca.
     #[test]
     fn defender_exclusions_leave_the_users_own() {
-        use framerush_platform::SecurityTweaks;
+        use calmrig_platform::SecurityTweaks;
         let m = MockPlatform::new(4);
         let folder = DefenderExclusion::Path("/games/cs2".into());
         let exe = DefenderExclusion::Process("/games/cs2/cs2.exe".into());
@@ -1877,12 +1877,12 @@ mod tests {
     #[test]
     fn refresh_rate_round_trip_keeps_the_original() {
         let m = MockPlatform::new(4);
-        let mode = |hz| framerush_platform::Mode {
+        let mode = |hz| calmrig_platform::Mode {
             width: 1920,
             height: 1080,
             hz,
         };
-        m.set_displays(vec![framerush_platform::Display {
+        m.set_displays(vec![calmrig_platform::Display {
             id: "d1".into(),
             current: mode(60),
             modes: vec![mode(60), mode(120), mode(144)],
@@ -2229,9 +2229,9 @@ mod tests {
         assert!(engine.has_open_session().unwrap());
     }
 
-    /// Congelados por otro programa: se reanudan sin tocar el journal; los de FrameRush, no.
+    /// Congelados por otro programa: se reanudan sin tocar el journal; los de Calmrig, no.
     #[test]
-    fn resume_foreign_skips_what_framerush_froze() {
+    fn resume_foreign_skips_what_calmrig_froze() {
         let m = MockPlatform::new(4);
         let ours = m.spawn(1, "a.exe", "/a", 1);
         let other = m.spawn(2, "b.exe", "/b", 1);

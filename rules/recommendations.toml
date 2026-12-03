@@ -1,4 +1,4 @@
-# Recomendaciones manuales de FrameRush (`manual-recommendations`, PLAN.md It5.8): lo que
+# Recomendaciones manuales de Calmrig (`manual-recommendations`, PLAN.md It5.8): lo que
 # no se puede automatizar de forma segura. Cada una solo se muestra si el equipo cumple su
 # `when` (os, gpu_vendor, laptop, appid); un dato que no se pudo detectar no la cumple.
 # `title_en` y `steps_en` son la versión en inglés (la GUI en inglés); sin ellos se usa la española.
@@ -34,13 +34,15 @@ source = "CS2-FPS-Boost, LEEME.md («Laptop»)"
 [[recommendation]]
 id = "nvidia-panel-cs2"
 title = "Panel de control de NVIDIA para CS2"
+# Etiquetas en español leídas en el panel 8.1.969.0 (driver 621.47, 2026-12-02), salvo «Frecuencia
+# preferida», que no sale en ese equipo.
 steps = [
-    "Panel de control de NVIDIA → Administrar configuración 3D → cs2.exe",
-    "Modo de administración de energía: Preferir rendimiento máximo",
-    "Modo de baja latencia: Desactivado (Reflex ya lo hace)",
-    "Calidad del filtrado de texturas: Alto rendimiento",
-    "Sincronización vertical: Desactivada · Frecuencia preferida: La más alta disponible",
-    "Tamaño de caché de sombreador: Predeterminado del controlador",
+    "Panel de control de NVIDIA → Controlar la configuración 3D → Configuración de programa → cs2.exe",
+    "Modo de control de energía: Máximo rendimiento preferido",
+    "Modo baja latencia: Desactivado (Reflex ya lo hace)",
+    "Filtrado de texturas - Calidad: Alto rendimiento",
+    "Sincronización vertical: Desactivado · Frecuencia preferida (si aparece): La más alta disponible",
+    "Tamaño de la caché del sombreador: Predeterminado del controlador",
 ]
 title_en = "NVIDIA Control Panel for CS2"
 # Etiquetas en inglés cotejadas (2026-11-25) con la ayuda oficial «Manage 3D Settings (reference)»
@@ -51,7 +53,7 @@ steps_en = [
     "Power management mode: Prefer maximum performance",
     "Low Latency Mode: Off (Reflex already does it)",
     "Texture filtering - Quality: High performance",
-    "Vertical sync: Off · Preferred refresh rate: Highest Available",
+    "Vertical sync: Off · Preferred refresh rate (if shown): Highest Available",
     "Shader Cache Size: Driver Default",
 ]
 when = { os = ["windows"], gpu_vendor = "nvidia", appid = 730 }

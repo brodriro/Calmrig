@@ -159,12 +159,12 @@ mod tests {
     fn reads_a_service_without_admin() {
         // `RpcSs` (llamada a procedimiento remoto) existe y está en marcha en todo Windows.
         assert_eq!(service_state("RpcSs").unwrap(), Some(ServiceState::Running));
-        assert_eq!(service_state("framerush-no-existe").unwrap(), None);
+        assert_eq!(service_state("calmrig-no-existe").unwrap(), None);
     }
 
     /// Como administrador: WdiSystemHost se puede parar pero solo SYSTEM y DPS lo arrancan
     /// (`sc sdshow`), así que se rechaza antes de pedir la parada y su estado no cambia.
-    /// `cargo test -p framerush-platform -- --ignored` desde una consola elevada.
+    /// `cargo test -p calmrig-platform -- --ignored` desde una consola elevada.
     #[test]
     #[ignore = "necesita admin"]
     fn refuses_to_stop_a_service_it_could_not_restart() {

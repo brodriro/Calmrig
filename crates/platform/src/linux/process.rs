@@ -67,13 +67,13 @@ impl LinuxPlatform {
         }
     }
 
-    /// Nunca se congela ni se cierra el propio FrameRush, que es quien reanuda al resto, ni su
+    /// Nunca se congela ni se cierra el propio Calmrig, que es quien reanuda al resto, ni su
     /// helper.
     fn refuse_own(&self, target: &Target) -> Result<()> {
         let helper = self.helper.as_ref().map(Helper::pid);
         if target.pid == std::process::id() || Some(target.pid) == helper {
             Err(PlatformError::AccessDenied(
-                "FrameRush no actúa sobre sus propios procesos".into(),
+                "Calmrig no actúa sobre sus propios procesos".into(),
             ))
         } else {
             Ok(())
@@ -331,7 +331,7 @@ fn stat_state(stat: &str) -> Option<char> {
     rest.trim_start().chars().next()
 }
 
-/// PID de los procesos parados por una señal (estado `T`), sin el propio FrameRush.
+/// PID de los procesos parados por una señal (estado `T`), sin el propio Calmrig.
 fn stopped_pids() -> Result<Vec<u32>> {
     let me = std::process::id();
     let proc = std::fs::read_dir("/proc").map_err(|e| PlatformError::Os(format!("/proc: {e}")))?;

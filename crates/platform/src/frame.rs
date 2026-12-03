@@ -1,5 +1,5 @@
 //! Un fotograma de una medición de FPS (PLAN.md It3.1). Lo produce la captura del SO (PresentMon
-//! en Windows) y lo resume `framerush_core::sample_stats`.
+//! en Windows) y lo resume `calmrig_core::sample_stats`.
 
 use serde::{Deserialize, Serialize};
 

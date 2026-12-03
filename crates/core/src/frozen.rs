@@ -1,11 +1,11 @@
 //! Procesos congelados por otro programa (PLAN.md M3): p. ej. un script «Turbo» externo que
-//! se cerró sin reanudarlos. FrameRush los avisa y ofrece reanudarlos.
+//! se cerró sin reanudarlos. Calmrig los avisa y ofrece reanudarlos.
 
 use crate::{Change, Journal, is_protected};
-use framerush_platform::ProcessInfo;
+use calmrig_platform::ProcessInfo;
 
 /// De `processes`, los congelados (`suspended`, de `ProcessControl::suspended`) que no congeló
-/// FrameRush (no están en el journal), ni son FrameRush ni están protegidos.
+/// Calmrig (no están en el journal), ni son Calmrig ni están protegidos.
 pub fn foreign_frozen<'a>(
     processes: &'a [ProcessInfo],
     suspended: &[u32],
@@ -20,7 +20,7 @@ pub fn foreign_frozen<'a>(
     processes
         .iter()
         .filter(|p| suspended.contains(&p.target.pid))
-        .filter(|p| !p.framerush && !is_protected(&p.name) && !ours(p))
+        .filter(|p| !p.calmrig && !is_protected(&p.name) && !ours(p))
         .collect()
 }
 
@@ -28,7 +28,7 @@ pub fn foreign_frozen<'a>(
 mod tests {
     use super::*;
     use crate::{Entry, EntryStatus};
-    use framerush_platform::{StartTime, Target};
+    use calmrig_platform::{StartTime, Target};
 
     fn proc(pid: u32, name: &str) -> ProcessInfo {
         ProcessInfo {
@@ -41,20 +41,20 @@ mod tests {
             memory_bytes: 0,
             cpu_percent: None,
             own: Some(true),
-            framerush: false,
+            calmrig: false,
             packaged: false,
         }
     }
 
     #[test]
-    fn keeps_only_frozen_processes_that_framerush_did_not_freeze() {
-        let mut framerush = proc(4, "framerush-gui.exe");
-        framerush.framerush = true;
+    fn keeps_only_frozen_processes_that_calmrig_did_not_freeze() {
+        let mut calmrig = proc(4, "calmrig-gui.exe");
+        calmrig.calmrig = true;
         let processes = vec![
             proc(1, "chrome.exe"),
             proc(2, "steam.exe"),
             proc(3, "csrss.exe"),
-            framerush,
+            calmrig,
             proc(5, "discord.exe"),
         ];
         let journal = Journal {

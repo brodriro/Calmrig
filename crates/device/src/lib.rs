@@ -12,6 +12,6 @@ mod profile;
 pub mod samples;
 
 // Los tipos del hardware viven en `platform` porque los devuelven sus traits.
+pub use calmrig_platform::{Battery, Core, CoreKind, Cpu, Display, Gpu, GpuVendor, Mode, PciId};
 pub use detect::detect;
-pub use framerush_platform::{Battery, Core, CoreKind, Cpu, Display, Gpu, GpuVendor, Mode, PciId};
 pub use profile::{DeviceProfile, Source, Sourced};

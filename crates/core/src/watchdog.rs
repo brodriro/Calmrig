@@ -4,7 +4,7 @@
 //! [`crate::Engine::revert_session`]: se deshace lo de sesión y lo persistente queda hasta
 //! Restaurar.
 
-use framerush_platform::{ProcessInfo, Target};
+use calmrig_platform::{ProcessInfo, Target};
 
 /// Sigue en marcha algún proceso del juego. Cuenta el `(pid, start_time)`: un PID reutilizado
 /// por otro proceso no es el juego.
@@ -19,7 +19,7 @@ pub fn game_running(game: &[Target], processes: &[ProcessInfo]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_platform::StartTime;
+    use calmrig_platform::StartTime;
     use std::path::PathBuf;
 
     fn target(pid: u32, start: u64) -> Target {
@@ -39,7 +39,7 @@ mod tests {
                 memory_bytes: 0,
                 cpu_percent: None,
                 own: Some(true),
-                framerush: false,
+                calmrig: false,
                 packaged: false,
             })
             .collect()

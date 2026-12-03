@@ -2,7 +2,7 @@
 //!
 //! El valor `VisualFXSetting` del registro solo recuerda la opción del diálogo: el diálogo
 //! aplica los efectos con `SystemParametersInfo`, y escribir el registro no los cambia. Aquí se
-//! apagan, con la API documentada, cuatro efectos que elige FrameRush (Microsoft no publica qué
+//! apagan, con la API documentada, cuatro efectos que elige Calmrig (Microsoft no publica qué
 //! apaga "mejor rendimiento"): efectos de la interfaz, animaciones del área cliente, animación
 //! al minimizar y restaurar, y arrastrar ventanas con contenido. `SPIF_UPDATEINIFILE` los
 //! guarda en el perfil y `SPIF_SENDCHANGE` avisa a las ventanas, así que el efecto es inmediato.

@@ -9,14 +9,14 @@
   const T = window.__TAURI__;
   const inTauri = !!T;
   /* Idioma de la UI: el backend escribe en él informes, motivos, Estado y descripciones. */
-  const lang = () => window.FrameRushI18n.lang;
+  const lang = () => window.CalmrigI18n.lang;
 
-  window.FrameRushApi = {
+  window.CalmrigApi = {
     inTauri,
 
     /* Snapshot del equipo: DeviceProfile, capacidades, plan, protegidos y sesión pendiente. */
     async load() {
-      if (!inTauri) throw new Error(window.FrameRushI18n.t('api-not-tauri'));
+      if (!inTauri) throw new Error(window.CalmrigI18n.t('api-not-tauri'));
       return T.core.invoke('snapshot', { lang: lang() });
     },
 
@@ -187,14 +187,14 @@
 
     /*
      * foreign-frozen: procesos congelados por otro programa ({ pid, name, memoryBytes, admin })
-     * y reanudarlos (pids vacío = todos). No pasa por la sesión de FrameRush.
+     * y reanudarlos (pids vacío = todos). No pasa por la sesión de Calmrig.
      */
     frozenProcesses() { return inTauri ? T.core.invoke('frozen_processes', { lang: lang() }) : Promise.resolve([]); },
     resumeForeign(pids) { return T.core.invoke('resume_foreign', { pids, lang: lang() }); },
 
     /* Abre el helper elevado (UAC) y vuelve a abrir los sensores a través de él. */
     elevate() {
-      if (!inTauri) return Promise.reject(new Error(window.FrameRushI18n.t('api-only-app')));
+      if (!inTauri) return Promise.reject(new Error(window.CalmrigI18n.t('api-only-app')));
       return T.core.invoke('elevate', { lang: lang() });
     },
 

@@ -1,23 +1,23 @@
 //! Diagnóstico (It4.5): logs `tracing` locales y un informe JSON para adjuntar a mano.
 //!
 //! Nada sale del equipo (sin telemetría). El log de cada ejecución va a
-//! `<datos>/logs/framerush-gui.log` y el de la anterior se guarda como `framerush-gui.old.log`.
+//! `<datos>/logs/calmrig-gui.log` y el de la anterior se guarda como `calmrig-gui.old.log`.
 //! El informe junta versión, `DeviceProfile`, vista Estado, journal, los dos logs de la GUI y
 //! el de la CLI, con la carpeta del usuario sustituida por `%USERPROFILE%` (Windows) o `$HOME`
 //! (Linux y macOS), y se guarda en Descargas.
 
 use crate::snapshot::{data_dir, native_device, status_of};
 use anyhow::{Context, Result};
-use framerush_core::Lang;
-use framerush_platform::Os;
+use calmrig_core::Lang;
+use calmrig_platform::Os;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const LOG: &str = "framerush-gui.log";
-const OLD_LOG: &str = "framerush-gui.old.log";
-/// Log de la CLI (`framerush`), en la misma carpeta.
-const CLI_LOG: &str = "framerush-cli.log";
+const LOG: &str = "calmrig-gui.log";
+const OLD_LOG: &str = "calmrig-gui.old.log";
+/// Log de la CLI (`calmrig`), en la misma carpeta.
+const CLI_LOG: &str = "calmrig-cli.log";
 /// Variable de la carpeta del usuario y el texto que la sustituye en el informe.
 #[cfg(windows)]
 const HOME: (&str, &str) = ("USERPROFILE", "%USERPROFILE%");
@@ -73,7 +73,7 @@ pub fn export(lang: Lang) -> Result<PathBuf> {
         ))?
         .as_secs();
     let report = serde_json::json!({
-        "app": "FrameRush",
+        "app": "Calmrig",
         "version": env!("CARGO_PKG_VERSION"),
         "created_utc": stamp(now, true),
         "device": device,
@@ -92,7 +92,7 @@ pub fn export(lang: Lang) -> Result<PathBuf> {
         Ok(home) => redact(&text, &home, placeholder),
         Err(_) => text,
     };
-    let dir = framerush_platform::downloads_dir()
+    let dir = calmrig_platform::downloads_dir()
         .or_else(data_dir)
         .context(lang.pick("no hay carpeta donde guardar", "no folder to save to"))?;
     std::fs::create_dir_all(&dir).with_context(|| {
@@ -102,7 +102,7 @@ pub fn export(lang: Lang) -> Result<PathBuf> {
             format!("could not create {d}"),
         )
     })?;
-    let path = dir.join(format!("framerush-diagnostico-{}.json", stamp(now, false)));
+    let path = dir.join(format!("calmrig-diagnostico-{}.json", stamp(now, false)));
     std::fs::write(&path, text).with_context(|| {
         let p = path.display();
         lang.pick(
@@ -215,10 +215,10 @@ mod tests {
 
     #[test]
     fn redact_hides_a_unix_home() {
-        let text = r#"{"log":"/home/ana/.local/share/framerush/logs","otro":"/home/luis"}"#;
+        let text = r#"{"log":"/home/ana/.local/share/calmrig/logs","otro":"/home/luis"}"#;
         assert_eq!(
             redact(text, "/home/ana/", "$HOME"),
-            r#"{"log":"$HOME/.local/share/framerush/logs","otro":"/home/luis"}"#
+            r#"{"log":"$HOME/.local/share/calmrig/logs","otro":"/home/luis"}"#
         );
     }
 

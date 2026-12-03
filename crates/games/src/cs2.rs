@@ -3,11 +3,11 @@
 //!
 //! - `cs2_video.txt`: uno por cuenta, en `<Steam>/userdata/<id>/730/local/cfg/`. Se editan
 //!   solo las claves de abajo, línea a línea, como la referencia.
-//! - `framerush.cfg` y `fpsbench.cfg`: en `<juego>/game/csgo/cfg/`, son nuestros.
+//! - `calmrig.cfg` y `fpsbench.cfg`: en `<juego>/game/csgo/cfg/`, son nuestros.
 
 use crate::{GameAdapter, GameError, GameOptions, GamePlan, Install, Result};
-use framerush_core::{GameFileWrite, defaults};
-use framerush_device::{DeviceProfile, GpuVendor};
+use calmrig_core::{GameFileWrite, defaults};
+use calmrig_device::{DeviceProfile, GpuVendor};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
@@ -47,7 +47,7 @@ const LOW_TEXTURES_MAX_VRAM: u64 = 4 << 30;
 const MEM_LEVEL_2_MIN_RAM: u64 = 15 << 30;
 
 /// La GPU con la que jugará: la que elige `gpu-preference` o, si solo hay una, esa.
-fn game_gpu(device: &DeviceProfile) -> Option<&framerush_device::Gpu> {
+fn game_gpu(device: &DeviceProfile) -> Option<&calmrig_device::Gpu> {
     let only = match device.gpus.as_slice() {
         [only] => Some(only),
         _ => None,
@@ -122,11 +122,11 @@ pub fn patch_video(text: &str, settings: &[(&str, &str)]) -> String {
     out
 }
 
-/// `framerush.cfg` (se carga con `+exec framerush`): el contenido de la referencia con el tope
+/// `calmrig.cfg` (se carga con `+exec calmrig`): el contenido de la referencia con el tope
 /// de FPS elegido.
 pub fn own_cfg(fps_cap: u32) -> String {
     [
-        "// framerush - generado por FrameRush; se borra al Restaurar".to_owned(),
+        "// calmrig - generado por Calmrig; se borra al Restaurar".to_owned(),
         format!("fps_max {fps_cap}"),
         "fps_max_ui 60".into(),
         "r_drawtracers_firstperson 0".into(),
@@ -138,7 +138,7 @@ pub fn own_cfg(fps_cap: u32) -> String {
         "cl_hud_telemetry_serverrecvmargin_graph_show 0".into(),
         "// Reflex: duerme después del tick de cliente (menos latencia con fps_max 0)".into(),
         "engine_low_latency_sleep_after_client_tick 1".into(),
-        "echo \"[framerush] perfil cargado\"".into(),
+        "echo \"[calmrig] perfil cargado\"".into(),
         String::new(),
     ]
     .join("\r\n")
@@ -190,7 +190,7 @@ impl GameAdapter for Cs2 {
 
     fn config_files(&self, install: Install<'_>) -> Vec<PathBuf> {
         let mut files = video_files(install.steam_root);
-        files.push(cfg_dir(install.dir).join("framerush.cfg"));
+        files.push(cfg_dir(install.dir).join("calmrig.cfg"));
         files
     }
 
@@ -205,7 +205,7 @@ impl GameAdapter for Cs2 {
     }
 
     fn launch_options(&self) -> &'static str {
-        "-console +exec framerush -fullscreen"
+        "-console +exec calmrig -fullscreen"
     }
 
     fn plan(
@@ -252,7 +252,7 @@ impl GameAdapter for Cs2 {
         let cfg = cfg_dir(install.dir);
         if let Some(cap) = options.fps_cap {
             plan.writes.push(GameFileWrite {
-                path: cfg.join("framerush.cfg"),
+                path: cfg.join("calmrig.cfg"),
                 content: own_cfg(cap),
                 read_only: false,
             });
@@ -271,7 +271,7 @@ impl GameAdapter for Cs2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_device::samples;
+    use calmrig_device::samples;
 
     #[test]
     fn declares_vac_without_a_process() {
@@ -314,7 +314,7 @@ mod tests {
         );
         assert!(has(&laptop, "setting.mem_level"));
         // Sin datos del equipo solo van los valores fijos.
-        let none = DeviceProfile::undetected(framerush_platform::Os::Windows);
+        let none = DeviceProfile::undetected(calmrig_platform::Os::Windows);
         assert_eq!(video_settings(&none).len(), COMPETITIVE.len());
     }
 
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn plan_writes_the_tuned_video_of_each_account_and_our_cfgs() {
-        let base = std::env::temp_dir().join(format!("framerush-cs2-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("calmrig-cs2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let steam = base.join("steam");
         let game = base.join("cs2");
@@ -353,7 +353,7 @@ mod tests {
             ..GameOptions::default()
         };
         let off = Cs2.plan(install, &device, cap_only).unwrap();
-        assert_eq!(off.writes.len(), 1, "sin tune ni bench: solo framerush.cfg");
+        assert_eq!(off.writes.len(), 1, "sin tune ni bench: solo calmrig.cfg");
         assert!(off.writes[0].content.contains("fps_max 0"));
 
         let on = GameOptions {
@@ -362,7 +362,7 @@ mod tests {
             fps_cap: Some(240),
             bench: true,
             resolution: None,
-            lang: framerush_core::Lang::Es,
+            lang: calmrig_core::Lang::Es,
         };
         let p = Cs2.plan(install, &device, on).unwrap();
         assert_eq!(p.writes.len(), 3);
@@ -407,7 +407,7 @@ mod tests {
         let p = Cs2.plan(install, &device, on).unwrap();
         assert_eq!(p.notes.len(), 1, "sin cs2_video.txt se avisa");
         let en = GameOptions {
-            lang: framerush_core::Lang::En,
+            lang: calmrig_core::Lang::En,
             ..on
         };
         let p = Cs2.plan(install, &device, en).unwrap();

@@ -1,4 +1,4 @@
-//! Aviso de que la CLI está midiendo (`framerush bench` o `framerush fps`), en la carpeta de
+//! Aviso de que la CLI está midiendo (`calmrig bench` o `calmrig fps`), en la carpeta de
 //! datos ([`crate::data_dir`]): la GUI pausa su contador de FPS en vivo mientras lo ve, como hace
 //! con «Medir». Si no, su sesión continua de PresentMon (otro consumidor ETW con su propio
 //! proceso) carga la CPU solo en las capturas que coincidan con ella y sesga la comparación A/B.
@@ -66,7 +66,7 @@ mod tests {
         Target {
             pid: 4242,
             start_time: StartTime(1_700_000_000),
-            exe_path: PathBuf::from(r"C:\Program Files\FrameRush\framerush.exe"),
+            exe_path: PathBuf::from(r"C:\Program Files\Calmrig\calmrig.exe"),
         }
     }
 
@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn the_mark_lasts_until_it_is_dropped() {
-        let dir = std::env::temp_dir().join(format!("framerush-bench-mark-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calmrig-bench-mark-{}", std::process::id()));
         assert_eq!(bench_owner(&dir), None);
         let mark = BenchMark::create(&dir, &me()).unwrap();
         assert_eq!(bench_owner(&dir), Some(me()));

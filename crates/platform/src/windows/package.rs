@@ -9,7 +9,7 @@
 //! Windows suspende por su cuenta las apps UWP que pasan a segundo plano y las reanuda al
 //! volver («UWP application lifecycle»:
 //! <https://learn.microsoft.com/en-us/windows/uwp/launch-resume/app-lifecycle>); por eso
-//! FrameRush no las congela.
+//! Calmrig no las congela.
 #![allow(unsafe_code)]
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

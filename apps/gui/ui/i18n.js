@@ -11,7 +11,7 @@
   const { FluentBundle, FluentResource } = window.FluentBundle;
   const LANGS = ['es', 'en'];
   const FALLBACK = 'es';
-  const KEY = 'framerush.language';
+  const KEY = 'calmrig.language';
 
   function saved() {
     try { const v = localStorage.getItem(KEY); return LANGS.includes(v) ? v : FALLBACK; } catch { return FALLBACK; }
@@ -71,5 +71,5 @@
     apply(document);
   })();
 
-  window.FrameRushI18n = { lang, ready, t, apply, setLanguage };
+  window.CalmrigI18n = { lang, ready, t, apply, setLanguage };
 })();

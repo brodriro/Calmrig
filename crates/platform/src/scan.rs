@@ -11,8 +11,8 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, ThreadKind, Ui
 /// leer la ruta del ejecutable (procesos del sistema sin admin), `exe_path` queda vacío; esos
 /// procesos se revalidan solo por PID y arranque. El uso de CPU necesita dos muestras y aquí
 /// queda en `None`. El dueño se compara con el de este proceso (SID en Windows, uid en Unix) y,
-/// en Windows, también el nivel de integridad: un proceso elevado no es propio. `framerush`
-/// marca este proceso, los demás ejecutables de FrameRush y los que cuelgan de ellos, y
+/// en Windows, también el nivel de integridad: un proceso elevado no es propio. `calmrig`
+/// marca este proceso, los demás ejecutables de Calmrig y los que cuelgan de ellos, y
 /// `packaged`, las apps UWP/MSIX (solo Windows).
 ///
 /// En Linux, `sysinfo` recorre también `/proc/<pid>/task` y devuelve cada hilo como una entrada
@@ -45,7 +45,7 @@ pub fn scan_processes() -> Result<Vec<ProcessInfo>> {
         .iter()
         .filter(|(pid, p)| {
             pid.as_u32() == std::process::id()
-                || is_framerush_exe(p.exe().unwrap_or_else(|| Path::new(p.name())))
+                || is_calmrig_exe(p.exe().unwrap_or_else(|| Path::new(p.name())))
         })
         .map(|(pid, _)| pid.as_u32())
         .collect();
@@ -63,7 +63,7 @@ pub fn scan_processes() -> Result<Vec<ProcessInfo>> {
             memory_bytes: p.memory(),
             cpu_percent: None,
             own: own(me.as_ref(), p.user_id(), my_level, pid.as_u32()),
-            framerush: roots
+            calmrig: roots
                 .iter()
                 .any(|root| descends_from(&tree, pid.as_u32(), *root)),
             packaged: packaged(pid.as_u32()),
@@ -102,12 +102,12 @@ fn own(me: Option<&Uid>, owner: Option<&Uid>, my_level: Option<u32>, pid: u32) -
     }
 }
 
-/// Uno de los ejecutables de FrameRush (CLI, GUI o helper), por su nombre de archivo.
-fn is_framerush_exe(exe: &Path) -> bool {
+/// Uno de los ejecutables de Calmrig (CLI, GUI o helper), por su nombre de archivo.
+fn is_calmrig_exe(exe: &Path) -> bool {
     exe.file_stem()
         .and_then(|s| s.to_str())
         .is_some_and(|stem| {
-            ["framerush", "framerush-gui", "framerush-helper"]
+            ["calmrig", "calmrig-gui", "calmrig-helper"]
                 .iter()
                 .any(|name| stem.eq_ignore_ascii_case(name))
         })
@@ -166,17 +166,17 @@ mod tests {
         assert!(!found.name.is_empty());
         assert!(found.memory_bytes > 0);
         assert_eq!(found.own, Some(true));
-        assert!(found.framerush);
+        assert!(found.calmrig);
         assert!(!found.packaged);
     }
 
     #[test]
-    fn only_the_framerush_executables_are_roots() {
-        for exe in ["framerush.exe", "FrameRush-GUI.exe", "framerush-helper"] {
-            assert!(is_framerush_exe(Path::new(exe)), "{exe}");
+    fn only_the_calmrig_executables_are_roots() {
+        for exe in ["calmrig.exe", "Calmrig-GUI.exe", "calmrig-helper"] {
+            assert!(is_calmrig_exe(Path::new(exe)), "{exe}");
         }
-        for exe in ["", "msedgewebview2.exe", "framerush-other.exe"] {
-            assert!(!is_framerush_exe(Path::new(exe)), "{exe}");
+        for exe in ["", "msedgewebview2.exe", "calmrig-other.exe"] {
+            assert!(!is_calmrig_exe(Path::new(exe)), "{exe}");
         }
     }
 
@@ -235,7 +235,7 @@ mod tests {
         );
     }
 
-    /// Un proceso hijo de este test sale marcado como de FrameRush.
+    /// Un proceso hijo de este test sale marcado como de Calmrig.
     #[test]
     fn marks_child_processes() {
         #[cfg(windows)]
@@ -252,7 +252,7 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         let found = procs.iter().find(|p| p.target.pid == child.id()).unwrap();
-        assert!(found.framerush);
-        assert!(procs.iter().any(|p| !p.framerush));
+        assert!(found.calmrig);
+        assert!(procs.iter().any(|p| !p.calmrig));
     }
 }

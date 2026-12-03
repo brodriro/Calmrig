@@ -1,6 +1,6 @@
 [package]
-name = "framerush-gui"
-description = "GUI de FrameRush (Tauri 2) con el frontend de apps/gui/ui."
+name = "calmrig-gui"
+description = "GUI de Calmrig (Tauri 2) con el frontend de apps/gui/ui."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "framerush-gui"
+name = "calmrig-gui"
 path = "src/main.rs"
 
 [build-dependencies]
@@ -16,13 +16,14 @@ tauri-build.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-framerush-core.workspace = true
-framerush-device.workspace = true
-framerush-games.workspace = true
-framerush-platform.workspace = true
-framerush-rules.workspace = true
-framerush-sensors.workspace = true
-framerush-steam.workspace = true
+base64.workspace = true
+calmrig-core.workspace = true
+calmrig-device.workspace = true
+calmrig-games.workspace = true
+calmrig-platform.workspace = true
+calmrig-rules.workspace = true
+calmrig-sensors.workspace = true
+calmrig-steam.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true

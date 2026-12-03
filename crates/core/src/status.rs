@@ -3,8 +3,8 @@
 //! "No disponible", nunca como un valor inventado.
 
 use crate::Lang;
-use framerush_device::DeviceProfile;
-use framerush_platform::GameFiles;
+use calmrig_device::DeviceProfile;
+use calmrig_platform::GameFiles;
 use std::path::PathBuf;
 
 fn unavailable(lang: Lang) -> &'static str {
@@ -115,9 +115,9 @@ pub fn game_config_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_device::samples;
-    use framerush_platform::mock::MockPlatform;
-    use framerush_platform::{Display, Mode, Os, PowerPlan};
+    use calmrig_device::samples;
+    use calmrig_platform::mock::MockPlatform;
+    use calmrig_platform::{Display, Mode, Os, PowerPlan};
 
     #[test]
     fn missing_data_is_unavailable_never_invented() {
@@ -168,7 +168,7 @@ mod tests {
     fn game_config_says_if_it_is_locked() {
         let m = MockPlatform::new(4);
         let locked = PathBuf::from("/game/video.txt");
-        let free = PathBuf::from("/game/framerush.cfg");
+        let free = PathBuf::from("/game/calmrig.cfg");
         m.write_game_file(&locked, "x", true).unwrap();
         m.write_game_file(&free, "y", false).unwrap();
         let lines = game_config_state(

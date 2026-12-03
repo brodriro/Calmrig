@@ -1,8 +1,8 @@
 //! Snapshot del plan por nivel con las reglas embebidas y un equipo de ejemplo.
 
-use framerush_core::{Level, PlanOptions, Snapshot, defaults, plan};
-use framerush_device::samples;
-use framerush_platform::{ProcessInfo, ServiceState, StartTime, Target};
+use calmrig_core::{Level, PlanOptions, Snapshot, defaults, plan};
+use calmrig_device::samples;
+use calmrig_platform::{ProcessInfo, ServiceState, StartTime, Target};
 use std::path::PathBuf;
 
 fn proc(pid: u32, name: &str) -> ProcessInfo {
@@ -16,7 +16,7 @@ fn proc(pid: u32, name: &str) -> ProcessInfo {
         memory_bytes: 1,
         cpu_percent: None,
         own: Some(true),
-        framerush: false,
+        calmrig: false,
         packaged: false,
     }
 }
@@ -54,7 +54,7 @@ fn snapshot() -> Snapshot {
 
 fn render(level: Level, elevated: bool) -> String {
     let device = samples::hybrid_laptop();
-    let rules = framerush_rules::embedded().unwrap();
+    let rules = calmrig_rules::embedded().unwrap();
     let options = PlanOptions {
         elevated,
         keep_alive: defaults::keep_alive(&device).value,

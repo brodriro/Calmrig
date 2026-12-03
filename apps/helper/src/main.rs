@@ -1,4 +1,4 @@
-//! `framerush-helper`: proceso elevado mínimo (PLAN.md It2.1). Lo lanza la CLI o la GUI cuando
+//! `calmrig-helper`: proceso elevado mínimo (PLAN.md It2.1). Lo lanza la CLI o la GUI cuando
 //! hace falta admin (UAC en Windows, `pkexec` en Linux); atiende solo a ese proceso y termina con
 //! él. No se instala como servicio.
 
@@ -36,43 +36,43 @@ static DATA_DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::On
 
 /// Lo protegido no se toca ni elevado: misma lista que el plan (nombre o ruta del exe).
 #[cfg(any(windows, target_os = "linux"))]
-fn may_touch(t: &framerush_platform::Target) -> bool {
+fn may_touch(t: &calmrig_platform::Target) -> bool {
     let path = t.exe_path.to_string_lossy();
     let name = t.exe_path.file_name().map(|n| n.to_string_lossy());
-    !framerush_core::is_protected(&path) && !name.is_some_and(|n| framerush_core::is_protected(&n))
+    !calmrig_core::is_protected(&path) && !name.is_some_and(|n| calmrig_core::is_protected(&n))
 }
 
 #[cfg(windows)]
-const OS: framerush_platform::Os = framerush_platform::Os::Windows;
+const OS: calmrig_platform::Os = calmrig_platform::Os::Windows;
 #[cfg(target_os = "linux")]
-const OS: framerush_platform::Os = framerush_platform::Os::Linux;
+const OS: calmrig_platform::Os = calmrig_platform::Os::Linux;
 
 /// Servicios: solo los que detiene alguna regla en este SO (lista blanca, PLAN.md It2.1). Las
 /// reglas son las embebidas más el paquete firmado (It4.2): sin una firma válida, la carpeta de
 /// datos del usuario no puede ampliar la lista.
 #[cfg(any(windows, target_os = "linux"))]
 fn may_stop_service(name: &str) -> bool {
-    let dir = DATA_DIR.get_or_init(framerush_platform::data_dir);
-    framerush_rules::installed(dir.as_deref()).is_ok_and(|(rules, _)| {
+    let dir = DATA_DIR.get_or_init(calmrig_platform::data_dir);
+    calmrig_rules::installed(dir.as_deref()).is_ok_and(|(rules, _)| {
         rules
             .iter()
-            .any(|r| r.action == framerush_core::Action::StopService && r.matches_service(OS, name))
+            .any(|r| r.action == calmrig_core::Action::StopService && r.matches_service(OS, name))
     })
 }
 
 #[cfg(target_os = "linux")]
 fn main() -> Result<()> {
     let args = Args::parse();
-    let _ = DATA_DIR.set(args.data_dir.clone().or_else(framerush_platform::data_dir));
-    framerush_platform::serve_helper(&args.socket, args.parent, may_touch, may_stop_service)?;
+    let _ = DATA_DIR.set(args.data_dir.clone().or_else(calmrig_platform::data_dir));
+    calmrig_platform::serve_helper(&args.socket, args.parent, may_touch, may_stop_service)?;
     Ok(())
 }
 
 #[cfg(windows)]
 fn main() -> Result<()> {
     let args = Args::parse();
-    let _ = DATA_DIR.set(args.data_dir.clone().or_else(framerush_platform::data_dir));
-    framerush_platform::serve_helper(
+    let _ = DATA_DIR.set(args.data_dir.clone().or_else(calmrig_platform::data_dir));
+    calmrig_platform::serve_helper(
         &args.pipe,
         args.parent,
         &args.sid,
@@ -85,11 +85,11 @@ fn main() -> Result<()> {
 
 /// Exclusiones de Defender: solo las de un juego instalado de Steam (PLAN.md It5.9).
 #[cfg(windows)]
-fn may_exclude(exclusion: &framerush_platform::DefenderExclusion) -> bool {
-    let games: Vec<std::path::PathBuf> = framerush_steam::locate()
+fn may_exclude(exclusion: &calmrig_platform::DefenderExclusion) -> bool {
+    let games: Vec<std::path::PathBuf> = calmrig_steam::locate()
         .ok()
         .flatten()
-        .and_then(|root| framerush_steam::installed_apps(&root).ok())
+        .and_then(|root| calmrig_steam::installed_apps(&root).ok())
         .map(|apps| apps.apps.into_iter().map(|a| a.dir).collect())
         .unwrap_or_default();
     exclusion_allowed(exclusion, &games)
@@ -98,10 +98,10 @@ fn may_exclude(exclusion: &framerush_platform::DefenderExclusion) -> bool {
 /// La carpeta de uno de `games` o un `.exe` dentro de ella, con ruta absoluta y sin `..`.
 #[cfg(windows)]
 fn exclusion_allowed(
-    exclusion: &framerush_platform::DefenderExclusion,
+    exclusion: &calmrig_platform::DefenderExclusion,
     games: &[std::path::PathBuf],
 ) -> bool {
-    use framerush_platform::DefenderExclusion;
+    use calmrig_platform::DefenderExclusion;
     use std::path::{Component, Path};
     let plain =
         |p: &Path| p.is_absolute() && !p.components().any(|c| matches!(c, Component::ParentDir));
@@ -121,7 +121,7 @@ fn exclusion_allowed(
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use framerush_platform::DefenderExclusion::{Path, Process};
+    use calmrig_platform::DefenderExclusion::{Path, Process};
     use std::path::PathBuf;
 
     #[test]

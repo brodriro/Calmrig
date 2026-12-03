@@ -1,11 +1,11 @@
-//! `framerush`: CLI sobre el mismo núcleo que la GUI.
+//! `calmrig`: CLI sobre el mismo núcleo que la GUI.
 //!
 //! `scan` lista procesos y `plan --level` muestra qué se haría (dry-run, PLAN.md It3.3).
 //! `apply` aplica el plan (solo con `--yes`), `undo` deshace el último apply y `revert` toda la
 //! sesión. Todo cambio pasa por el journal `session.json` de la carpeta de datos del SO; la variable
-//! `FRAMERUSH_DATA_DIR` cambia esa carpeta (tests). `power` lista los planes de energía y `power
+//! `CALMRIG_DATA_DIR` cambia esa carpeta (tests). `power` lista los planes de energía y `power
 //! set` activa uno como un apply más (journal, `undo`). Desde Agresivo, `apply` duplica el plan
-//! del nivel como «FrameRush Max» (`custom-power-plan`; `--exclude` lo quita, y
+//! del nivel como «Calmrig Max» (`custom-power-plan`; `--exclude` lo quita, y
 //! `--include cpu-boost-off` le desactiva el turbo de la CPU para bajar la temperatura) y sube cada
 //! monitor a su máxima frecuencia (`refresh-rate-max`). `sensors` llega
 //! en M2.
@@ -14,7 +14,7 @@
 //! `--only`, solo los ajustes indicados) en el juego abierto y da un veredicto según el ruido
 //! entre capturas.
 //!
-//! Lo que pide admin lo hace `framerush-helper` (junto al ejecutable), que se abre con UAC solo
+//! Lo que pide admin lo hace `calmrig-helper` (junto al ejecutable), que se abre con UAC solo
 //! cuando hace falta: `apply --admin` con ajustes que lo piden, o `undo`/`revert` de cambios
 //! hechos así. El helper termina al terminar la CLI.
 //!
@@ -35,32 +35,32 @@ mod only;
 mod turbo;
 
 use anyhow::{Context, Result, bail};
-use clap::{Args, Parser, Subcommand, ValueEnum};
-use framerush_core::{
+use calmrig_core::{
     Action, ApplyRequest, CUSTOM_POWER_PLAN_NAME, Change, EntryStatus, FileStore, GameBoost,
     JournalStore, Lang, Level, MemoryOp, Outcome, Plan, PlanItem, PlanOptions, RefreshRate, Report,
     Scope, Snapshot, StateLine, Subject, defaults, is_protected, persistent_priority_default, plan,
     status_lines, system_state, tweak_requires_reboot, tweak_scope,
 };
-use framerush_device::{CoreKind, DeviceProfile};
-use framerush_platform::{
+use calmrig_device::{CoreKind, DeviceProfile};
+use calmrig_platform::{
     DefenderExclusion, Os, PowerPlan, Priority, ProcessInfo, SavedData, SavedValue, Tweak,
     scan_processes,
 };
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
 /// Plataforma nativa con la que se aplica (en macOS aún no hay motor).
 #[cfg(windows)]
-type Native = framerush_platform::WindowsPlatform;
+type Native = calmrig_platform::WindowsPlatform;
 #[cfg(target_os = "linux")]
-type Native = framerush_platform::LinuxPlatform;
+type Native = calmrig_platform::LinuxPlatform;
 #[cfg(any(windows, target_os = "linux"))]
 use turbo::{TurboArgs, turbo};
 
-/// Sube los FPS limitando procesos de fondo por niveles.
+/// Calma los programas de fondo mientras juegas, por niveles.
 #[derive(Debug, Parser)]
-#[command(name = "framerush", version, about)]
+#[command(name = "calmrig", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -115,7 +115,7 @@ enum Command {
     #[cfg(any(windows, target_os = "linux"))]
     Turbo(TurboArgs),
     /// Procesos congelados por otro programa: todos sus hilos suspendidos y no los congeló
-    /// FrameRush (p. ej. un script «Turbo» que se cerró sin reanudarlos). Con `--resume` los
+    /// Calmrig (p. ej. un script «Turbo» que se cerró sin reanudarlos). Con `--resume` los
     /// reanuda. En Linux y macOS son los parados por una señal (estado `T` o `SSTOP`) y
     /// `--resume` les manda `SIGCONT`.
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -163,7 +163,7 @@ enum PowerCommand {
     Get,
     /// Activa un plan durante la sesión (pasa por el journal: `undo` o `revert` lo devuelven).
     Set {
-        /// Id del plan (GUID en Windows), como lo muestra `framerush power`.
+        /// Id del plan (GUID en Windows), como lo muestra `calmrig power`.
         id: String,
         /// Confirma el cambio.
         #[arg(long)]
@@ -280,8 +280,8 @@ impl From<GamePriority> for Priority {
     }
 }
 
-/// Log de la CLI (It4.5): se añade a `<datos>/logs/framerush-cli.log` (cada orden es una
-/// ejecución corta) y al pasar de este tamaño queda como `framerush-cli.old.log`.
+/// Log de la CLI (It4.5): se añade a `<datos>/logs/calmrig-cli.log` (cada orden es una
+/// ejecución corta) y al pasar de este tamaño queda como `calmrig-cli.old.log`.
 const CLI_LOG_MAX: u64 = 1024 * 1024;
 
 /// Log local en archivo (nivel `info`) y, como antes, en la consola con `RUST_LOG`. Sin carpeta
@@ -293,9 +293,9 @@ fn init_logs() {
     let file = data_dir().ok().and_then(|d| {
         let dir = d.join("logs");
         std::fs::create_dir_all(&dir).ok()?;
-        let path = dir.join("framerush-cli.log");
+        let path = dir.join("calmrig-cli.log");
         if std::fs::metadata(&path).is_ok_and(|m| m.len() > CLI_LOG_MAX) {
-            let _ = std::fs::rename(&path, dir.join("framerush-cli.old.log"));
+            let _ = std::fs::rename(&path, dir.join("calmrig-cli.old.log"));
         }
         std::fs::OpenOptions::new()
             .create(true)
@@ -321,7 +321,7 @@ fn init_logs() {
 fn main() -> Result<()> {
     init_logs();
     let cli = Cli::parse();
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), command = ?cli.command, "framerush");
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), command = ?cli.command, "calmrig");
     let result = run_command(cli.command);
     if let Err(e) = &result {
         tracing::error!(error = %format!("{e:#}"), "la orden falló");
@@ -356,7 +356,7 @@ fn run_command(command: Command) -> Result<()> {
     }
 }
 
-/// `framerush system-path`: la carpeta de la CLI en el `PATH` del sistema (instalador).
+/// `calmrig system-path`: la carpeta de la CLI en el `PATH` del sistema (instalador).
 #[cfg(windows)]
 fn system_path(remove: bool) -> Result<()> {
     let exe = std::env::current_exe().context("no se encontró el ejecutable de la CLI")?;
@@ -364,9 +364,9 @@ fn system_path(remove: bool) -> Result<()> {
         .parent()
         .context("el ejecutable de la CLI no tiene carpeta")?;
     let changed = if remove {
-        framerush_platform::remove_from_system_path(dir)
+        calmrig_platform::remove_from_system_path(dir)
     } else {
-        framerush_platform::add_to_system_path(dir)
+        calmrig_platform::add_to_system_path(dir)
     }
     .context("no se pudo cambiar el PATH del sistema")?;
     let what = match (remove, changed) {
@@ -380,21 +380,21 @@ fn system_path(remove: bool) -> Result<()> {
     Ok(())
 }
 
-/// `framerush fps`: mide el juego (PresentMon en Windows, el log de MangoHud en Linux) y muestra
+/// `calmrig fps`: mide el juego (PresentMon en Windows, el log de MangoHud en Linux) y muestra
 /// las métricas.
 #[cfg(any(windows, target_os = "linux"))]
 fn fps(query: &str, seconds: u32) -> Result<()> {
     let processes = scan_processes().context("no se pudo listar los procesos")?;
     let game = find_game(&processes, query)?;
     let (frames, source) = capture_frames(&game, seconds)?;
-    let Some(stats) = framerush_core::sample_stats(&frames) else {
+    let Some(stats) = calmrig_core::sample_stats(&frames) else {
         bail!(
             "{source} no registró ningún fotograma de {} en {seconds} s",
             game.name
         );
     };
     // FPS de cada segundo: muestra si una caída es al principio o dura toda la captura.
-    let per_second: Vec<u32> = framerush_core::sample_windows(&frames, 1000.0)
+    let per_second: Vec<u32> = calmrig_core::sample_windows(&frames, 1000.0)
         .iter()
         .map(|s| s.avg_fps.round() as u32)
         .collect();
@@ -408,24 +408,23 @@ fn fps(query: &str, seconds: u32) -> Result<()> {
     println!(
         "Tirones:         {} (frametime > {}× la mediana)",
         stats.stutters,
-        framerush_core::STUTTER_FACTOR
+        calmrig_core::STUTTER_FACTOR
     );
     println!("CPU ocupada:     {}", busy(stats.avg_cpu_busy_ms));
     println!("GPU ocupada:     {}", busy(stats.avg_gpu_busy_ms));
     println!(
         "Limita:          {}",
         match stats.bound {
-            framerush_core::Bound::Cpu => "la CPU",
-            framerush_core::Bound::Gpu => "la GPU",
-            framerush_core::Bound::Unknown =>
+            calmrig_core::Bound::Cpu => "la CPU",
+            calmrig_core::Bound::Gpu => "la GPU",
+            calmrig_core::Bound::Unknown =>
                 "no se sabe (faltan datos de CPU o GPU, o están igualadas)",
         }
     );
     let per_second: Vec<String> = per_second.iter().map(u32::to_string).collect();
     println!("FPS por segundo: {}", per_second.join(" "));
-    let refresh_hz =
-        Os::current().and_then(|os| framerush_core::game_refresh_hz(&native_device(os)));
-    print_fps_cap(framerush_core::suggest_fps_cap(Some(&stats), refresh_hz));
+    let refresh_hz = Os::current().and_then(|os| calmrig_core::game_refresh_hz(&native_device(os)));
+    print_fps_cap(calmrig_core::suggest_fps_cap(Some(&stats), refresh_hz));
     Ok(())
 }
 
@@ -435,12 +434,12 @@ fn fps(query: &str, seconds: u32) -> Result<()> {
 fn capture_frames(
     game: &ProcessInfo,
     seconds: u32,
-) -> Result<(Vec<framerush_platform::FrameSample>, &'static str)> {
-    use framerush_platform::{PlatformError, WindowsPlatform};
+) -> Result<(Vec<calmrig_platform::FrameSample>, &'static str)> {
+    use calmrig_platform::{PlatformError, WindowsPlatform};
 
     let platform = WindowsPlatform::new();
     if !platform.frame_capture_available() {
-        bail!("no se puede medir: PresentMon no está junto a FrameRush (reinstálalo)");
+        bail!("no se puede medir: PresentMon no está junto a Calmrig (reinstálalo)");
     }
     // Como en `bench`: la GUI pausa su contador en vivo para no medir con dos PresentMon.
     let _mark = mark_measuring();
@@ -451,7 +450,7 @@ fn capture_frames(
     let frames = match platform.capture_frames(&game.target, seconds) {
         Err(PlatformError::AccessDenied(_)) => {
             println!("PresentMon pide admin: se abre el helper elevado (UAC) y se mide otra vez.");
-            let helper = framerush_platform::Helper::launch(&helper_exe()?)
+            let helper = calmrig_platform::Helper::launch(&helper_exe()?)
                 .context("no se pudo abrir el helper")?;
             WindowsPlatform::with_helper(helper).capture_frames(&game.target, seconds)
         }
@@ -466,21 +465,21 @@ fn capture_frames(
 fn capture_frames(
     game: &ProcessInfo,
     seconds: u32,
-) -> Result<(Vec<framerush_platform::FrameSample>, &'static str)> {
+) -> Result<(Vec<calmrig_platform::FrameSample>, &'static str)> {
     println!(
         "Midiendo {} (PID {}) durante {seconds} s con el log de MangoHud…",
         game.name, game.target.pid
     );
-    let frames = framerush_platform::LinuxPlatform::new()
+    let frames = calmrig_platform::LinuxPlatform::new()
         .capture_frames(&game.target, seconds)
         .context("la medición falló")?;
     Ok((frames, "MangoHud"))
 }
 
-/// Sugerencia de `fps-cap` tras `framerush fps`: es una hipótesis y no se aplica sola.
+/// Sugerencia de `fps-cap` tras `calmrig fps`: es una hipótesis y no se aplica sola.
 #[cfg(any(windows, target_os = "linux"))]
-fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core::NoFpsCap>) {
-    use framerush_core::{CapBasis, NoFpsCap};
+fn print_fps_cap(advice: Result<calmrig_core::FpsCapSuggestion, calmrig_core::NoFpsCap>) {
+    use calmrig_core::{CapBasis, NoFpsCap};
 
     let s = match advice {
         Ok(s) => s,
@@ -517,33 +516,33 @@ fn print_fps_cap(advice: Result<framerush_core::FpsCapSuggestion, framerush_core
 #[cfg(any(windows, target_os = "linux"))]
 fn try_fps_cap(cap: u32) -> String {
     format!(
-        "pruébalo midiendo con `framerush fps` con un tope de {cap} FPS y sin él, varias veces cada          uno y relanzando el juego al cambiarlo, y compara"
+        "pruébalo midiendo con `calmrig fps` con un tope de {cap} FPS y sin él, varias veces cada          uno y relanzando el juego al cambiarlo, y compara"
     )
 }
 
-/// `framerush frozen`: lista los congelados por otro programa y, con `resume`, los reanuda.
+/// `calmrig frozen`: lista los congelados por otro programa y, con `resume`, los reanuda.
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn frozen(resume: bool) -> Result<()> {
     #[cfg(target_os = "linux")]
-    use framerush_platform::LinuxPlatform as Native;
+    use calmrig_platform::LinuxPlatform as Native;
     #[cfg(target_os = "macos")]
-    use framerush_platform::MacosPlatform as Native;
-    use framerush_platform::ProcessControl;
+    use calmrig_platform::MacosPlatform as Native;
+    use calmrig_platform::ProcessControl;
     #[cfg(windows)]
-    use framerush_platform::WindowsPlatform as Native;
+    use calmrig_platform::WindowsPlatform as Native;
 
     let processes = scan_processes().context("no se pudo listar los procesos")?;
     let suspended = Native::new()
         .suspended()
         .context("no se pudo leer qué procesos están congelados")?;
     let journal = store()?.load()?;
-    let found = framerush_core::foreign_frozen(&processes, &suspended, &journal);
+    let found = calmrig_core::foreign_frozen(&processes, &suspended, &journal);
     tracing::info!(count = found.len(), "congelados por otro programa");
     if found.is_empty() {
         println!("No hay procesos congelados por otro programa.");
         return Ok(());
     }
-    println!("Congelados por otro programa (no los congeló FrameRush):");
+    println!("Congelados por otro programa (no los congeló Calmrig):");
     for p in &found {
         // P12: lo que no es propio pide admin.
         let admin = if p.own == Some(true) {
@@ -567,7 +566,7 @@ fn frozen(resume: bool) -> Result<()> {
         return Ok(());
     }
     if !resume {
-        println!("\nReanúdalos con `framerush frozen --resume`.");
+        println!("\nReanúdalos con `calmrig frozen --resume`.");
         return Ok(());
     }
     let targets = found.iter().map(|p| p.target.clone()).collect();
@@ -664,17 +663,17 @@ fn resolve_game(processes: &[ProcessInfo], query: Option<&str>) -> Result<Option
 /// El juego que Steam tiene en marcha (`RunningAppID`) con todos sus procesos, salvo los
 /// protegidos. Si Steam no se puede leer, se avisa y se sigue sin juego.
 fn steam_game(processes: &[ProcessInfo]) -> Option<Game> {
-    let read = || -> framerush_steam::Result<Option<(framerush_steam::App, Vec<ProcessInfo>)>> {
-        let Some(root) = framerush_steam::locate()? else {
+    let read = || -> calmrig_steam::Result<Option<(calmrig_steam::App, Vec<ProcessInfo>)>> {
+        let Some(root) = calmrig_steam::locate()? else {
             return Ok(None);
         };
-        let found = framerush_steam::installed_apps(&root)?;
-        let running = framerush_steam::running_app_id()?;
+        let found = calmrig_steam::installed_apps(&root)?;
+        let running = calmrig_steam::running_app_id()?;
         // Desde una terminal el primer plano es la terminal: solo cuenta `RunningAppID`.
-        let Some((app, _)) = framerush_steam::detect(&found.apps, running, None) else {
+        let Some((app, _)) = calmrig_steam::detect(&found.apps, running, None) else {
             return Ok(None);
         };
-        let procs = framerush_steam::game_processes(app, processes)
+        let procs = calmrig_steam::game_processes(app, processes)
             .into_iter()
             .filter(|p| !is_protected(&p.name))
             .cloned()
@@ -760,7 +759,7 @@ struct AdapterPlan {
     name: &'static str,
     launch_options: &'static str,
     bench_command: &'static str,
-    plan: framerush_games::GamePlan,
+    plan: calmrig_games::GamePlan,
 }
 
 /// Opciones del adaptador: `None` si no se pidió ninguna. El juego es `--appid` o el de Steam
@@ -790,32 +789,32 @@ fn adapter_plan(
     let Some(appid) = args.appid.or_else(|| game.and_then(|g| g.appid)) else {
         bail!(
             "las opciones del adaptador necesitan un juego de Steam: indica --appid \
-             (`framerush steam` los lista) o abre el juego desde Steam"
+             (`calmrig steam` los lista) o abre el juego desde Steam"
         );
     };
-    let Some(adapter) = framerush_games::adapter(appid) else {
+    let Some(adapter) = calmrig_games::adapter(appid) else {
         bail!(
             "el juego {appid} no tiene adaptador: --tune, --lock, --fps-cap, --bench y --resolution no aplican"
         );
     };
-    let Some(root) = framerush_steam::locate().context("no se pudo buscar Steam")? else {
+    let Some(root) = calmrig_steam::locate().context("no se pudo buscar Steam")? else {
         bail!("Steam no está instalado");
     };
-    let found = framerush_steam::installed_apps(&root).context("no se pudo leer Steam")?;
+    let found = calmrig_steam::installed_apps(&root).context("no se pudo leer Steam")?;
     let Some(app) = found.apps.iter().find(|a| a.appid == appid) else {
         bail!("{} ({appid}) no está instalado en Steam", adapter.name());
     };
-    let install = framerush_games::Install {
+    let install = calmrig_games::Install {
         dir: &app.dir,
         steam_root: &root,
     };
-    let options = framerush_games::GameOptions {
+    let options = calmrig_games::GameOptions {
         tune: args.tune,
         lock: args.lock,
         fps_cap: args.fps_cap,
         bench: args.bench,
         resolution,
-        lang: framerush_core::Lang::Es,
+        lang: calmrig_core::Lang::Es,
     };
     let mut plan = adapter
         .plan(install, device, options)
@@ -879,13 +878,13 @@ fn defender_plan(
     }
     let Some(appid) = args.appid.or_else(|| game.and_then(|g| g.appid)) else {
         bail!(
-            "--defender-exclusions necesita un juego de Steam: indica --appid              (`framerush steam` los lista) o abre el juego desde Steam"
+            "--defender-exclusions necesita un juego de Steam: indica --appid              (`calmrig steam` los lista) o abre el juego desde Steam"
         );
     };
-    let Some(root) = framerush_steam::locate().context("no se pudo buscar Steam")? else {
+    let Some(root) = calmrig_steam::locate().context("no se pudo buscar Steam")? else {
         bail!("Steam no está instalado");
     };
-    let found = framerush_steam::installed_apps(&root).context("no se pudo leer Steam")?;
+    let found = calmrig_steam::installed_apps(&root).context("no se pudo leer Steam")?;
     let Some(app) = found.apps.into_iter().find(|a| a.appid == appid) else {
         bail!("el juego {appid} no está instalado en Steam");
     };
@@ -961,7 +960,7 @@ fn print_adapter(adapter: Option<&AdapterPlan>, args: &GameArgs) {
 /// `--no-gpu-alto` lo desmarca.
 fn gpu_mark(args: &GameArgs, device: &DeviceProfile, has_game: bool) -> Option<Mark> {
     let offered = has_game
-        && device.os == framerush_platform::Os::Windows
+        && device.os == calmrig_platform::Os::Windows
         && defaults::gpu_preference(device).is_some();
     offered.then_some(if args.no_gpu_alto {
         Mark::Off
@@ -983,7 +982,7 @@ fn gamemode_mark(args: &GameArgs, has_game: bool) -> Option<Mark> {
 /// Feral GameMode está en el bus de sesión o se puede activar.
 #[cfg(target_os = "linux")]
 fn native_gamemode() -> bool {
-    use framerush_platform::GameTuning;
+    use calmrig_platform::GameTuning;
     Native::new().gamemode_available()
 }
 
@@ -1059,7 +1058,7 @@ const PERSISTENT_PRIORITY: &str = "game-priority-persistent";
 /// Id de design/SETTINGS.md del plan de energía del nivel.
 const POWER_PLAN: &str = "power-plan";
 
-/// Id de design/SETTINGS.md del plan propio "FrameRush Max".
+/// Id de design/SETTINGS.md del plan propio "Calmrig Max".
 const CUSTOM_POWER_PLAN: &str = "custom-power-plan";
 
 /// Id de design/SETTINGS.md de los C-states desactivados (dentro del plan propio).
@@ -1199,7 +1198,7 @@ fn persistent_mark(
     device: &DeviceProfile,
 ) -> Option<Mark> {
     if !has_game
-        || device.os != framerush_platform::Os::Windows
+        || device.os != calmrig_platform::Os::Windows
         || !persistent_priority_default(level, args.game_priority.into())
     {
         return None;
@@ -1217,7 +1216,7 @@ fn persistent_mark(
 /// en Windows (SETTINGS.md): en Linux y macOS se rechazan en vez de imprimirse y fallar al
 /// aplicarlos, igual que la GUI los oculta.
 fn windows_only_game_args(fso_off: bool, include: &[String], device: &DeviceProfile) -> Result<()> {
-    if device.os == framerush_platform::Os::Windows {
+    if device.os == calmrig_platform::Os::Windows {
         return Ok(());
     }
     if fso_off {
@@ -1338,7 +1337,7 @@ fn print_game(
     match game {
         Some(g) => {
             println!("Juego: {} → prioridad {:?}", g.label, args.game_priority);
-            let adapter = g.appid.and_then(framerush_games::adapter);
+            let adapter = g.appid.and_then(calmrig_games::adapter);
             if let Some(ac) = adapter.and_then(|a| a.anticheat()) {
                 println!("Anticheat del juego: {ac} (sin proceso propio; no limita ningún ajuste)");
             }
@@ -1528,7 +1527,7 @@ struct TurboApply<'a> {
 )]
 struct Applied {
     suspended: Vec<String>,
-    game: Vec<framerush_platform::Target>,
+    game: Vec<calmrig_platform::Target>,
 }
 
 /// En Turbo, cerrar pasa a congelar (P6): se reanuda al salir y cerrar no se deshace.
@@ -1614,7 +1613,7 @@ fn apply_with(
         }
     }
     if include.iter().any(|id| id == POWER_PLAN) {
-        bail!("`{POWER_PLAN}` lo marca el nivel; para elegir otro plan usa `framerush power set`");
+        bail!("`{POWER_PLAN}` lo marca el nivel; para elegir otro plan usa `calmrig power set`");
     }
     if include.iter().any(|id| id == CUSTOM_POWER_PLAN) {
         bail!("`{CUSTOM_POWER_PLAN}` lo marca el nivel (agresivo o extremo, solo Windows)");
@@ -1747,9 +1746,7 @@ fn apply_with(
     // Lo que no deja estado (memoria) no abre sesión: entonces no hay nada que deshacer.
     let journal = FileStore::new(data_dir()?.join("session.json")).load()?;
     if undo_hint && journal.is_open() {
-        println!(
-            "Deshacer: `framerush undo` (último apply) o `framerush revert` (toda la sesión)."
-        );
+        println!("Deshacer: `calmrig undo` (último apply) o `calmrig revert` (toda la sesión).");
     }
     Ok(Some(applied))
 }
@@ -1780,36 +1777,36 @@ fn power_get() -> Result<()> {
 }
 
 fn steam() -> Result<()> {
-    let Some(root) = framerush_steam::locate().context("no se pudo buscar Steam")? else {
+    let Some(root) = calmrig_steam::locate().context("no se pudo buscar Steam")? else {
         println!("Steam no está instalado{NOT_SEARCHED_NOTE}");
         return Ok(());
     };
     println!("Steam: {}", root.display());
-    let found = framerush_steam::installed_apps(&root).context("no se pudo leer Steam")?;
+    let found = calmrig_steam::installed_apps(&root).context("no se pudo leer Steam")?;
     for app in &found.apps {
         println!("{:>8}  {}  {}", app.appid, app.name, app.dir.display());
     }
     for e in &found.errors {
         println!("aviso: {e}");
     }
-    let running = framerush_steam::running_app_id()
+    let running = calmrig_steam::running_app_id()
         .with_context(|| format!("no se pudo leer {APPID_SOURCE}"))?;
     let foreground = foreground_exe()?;
-    let Some((app, source)) = framerush_steam::detect(&found.apps, running, foreground.as_deref())
+    let Some((app, source)) = calmrig_steam::detect(&found.apps, running, foreground.as_deref())
     else {
         println!("Juego en marcha: ninguno");
         return Ok(());
     };
     let source = match source {
-        framerush_steam::Source::RunningAppId => APPID_SOURCE,
-        framerush_steam::Source::Foreground => "primer plano",
+        calmrig_steam::Source::RunningAppId => APPID_SOURCE,
+        calmrig_steam::Source::Foreground => "primer plano",
     };
     println!(
         "Juego en marcha: {} ({}), según {source}",
         app.name, app.appid
     );
     let processes = scan_processes().context("no se pudo listar los procesos")?;
-    for p in framerush_steam::game_processes(app, &processes) {
+    for p in calmrig_steam::game_processes(app, &processes) {
         println!("  {:>6}  {}", p.target.pid, p.target.exe_path.display());
     }
     Ok(())
@@ -1818,8 +1815,8 @@ fn steam() -> Result<()> {
 /// Exe de la ventana en primer plano (desde una terminal, la propia terminal).
 #[cfg(windows)]
 fn foreground_exe() -> Result<Option<PathBuf>> {
-    use framerush_platform::ProcessControl;
-    let w = framerush_platform::WindowsPlatform::new();
+    use calmrig_platform::ProcessControl;
+    let w = calmrig_platform::WindowsPlatform::new();
     Ok(w.foreground()
         .context("no se pudo leer la ventana en primer plano")?
         .map(|t| t.exe_path))
@@ -1833,7 +1830,7 @@ fn foreground_exe() -> Result<Option<PathBuf>> {
 fn power_set(id: &str, yes: bool) -> Result<()> {
     let (plans, active) = native_power()?;
     let Some(plan) = plans.into_iter().find(|p| p.id.eq_ignore_ascii_case(id)) else {
-        bail!("no hay ningún plan `{id}` en este equipo (`framerush power` los lista)");
+        bail!("no hay ningún plan `{id}` en este equipo (`calmrig power` los lista)");
     };
     if plan.id == active.id {
         println!("«{}» ya es el plan activo.", plan.name);
@@ -1851,14 +1848,14 @@ fn power_set(id: &str, yes: bool) -> Result<()> {
         ..ApplyRequest::default()
     };
     print_report(&run(Op::Apply(Box::new(request)))?);
-    println!("Deshacer: `framerush undo` (último apply) o `framerush revert` (toda la sesión).");
+    println!("Deshacer: `calmrig undo` (último apply) o `calmrig revert` (toda la sesión).");
     Ok(())
 }
 
-/// Fuentes de sensores del equipo (`framerush_sensors::detect`; el tacómetro de la GPU por
+/// Fuentes de sensores del equipo (`calmrig_sensors::detect`; el tacómetro de la GPU por
 /// NVAPI es el último recurso). Se dice cuáles se consultaron.
-fn sensor_providers(elevate: bool) -> Result<Vec<Box<dyn framerush_sensors::SensorProvider>>> {
-    match framerush_sensors::NvidiaGpus::open() {
+fn sensor_providers(elevate: bool) -> Result<Vec<Box<dyn calmrig_sensors::SensorProvider>>> {
+    match calmrig_sensors::NvidiaGpus::open() {
         Ok(gpus) => {
             for g in gpus.gpus() {
                 match g.slowdown_c {
@@ -1869,7 +1866,7 @@ fn sensor_providers(elevate: bool) -> Result<Vec<Box<dyn framerush_sensors::Sens
         }
         Err(e) => println!("{e}"),
     }
-    let mut sources = framerush_sensors::detect();
+    let mut sources = calmrig_sensors::detect();
     if !sources.needs_admin.is_empty() {
         let names = sources.needs_admin.join(", ");
         if elevate {
@@ -1883,20 +1880,20 @@ fn sensor_providers(elevate: bool) -> Result<Vec<Box<dyn framerush_sensors::Sens
 }
 
 #[cfg(windows)]
-fn elevated_sources(names: &str) -> Result<framerush_sensors::Sources> {
+fn elevated_sources(names: &str) -> Result<calmrig_sensors::Sources> {
     println!("Se abre el helper elevado (UAC) para leer {names}.");
     let helper =
-        framerush_platform::Helper::launch(&helper_exe()?).context("no se pudo abrir el helper")?;
-    Ok(framerush_sensors::detect_elevated(helper))
+        calmrig_platform::Helper::launch(&helper_exe()?).context("no se pudo abrir el helper")?;
+    Ok(calmrig_sensors::detect_elevated(helper))
 }
 
 /// Fuera de Windows ninguna fuente pide admin todavía.
 #[cfg(not(windows))]
-fn elevated_sources(names: &str) -> Result<framerush_sensors::Sources> {
+fn elevated_sources(names: &str) -> Result<calmrig_sensors::Sources> {
     bail!("{names} pide admin y en este sistema no hay helper")
 }
 
-fn print_sensors(sensors: &[framerush_sensors::Sensor]) {
+fn print_sensors(sensors: &[calmrig_sensors::Sensor]) {
     if sensors.is_empty() {
         println!("No se encontró ningún sensor de CPU, GPU ni ventiladores.");
     }
@@ -1913,13 +1910,10 @@ fn sensors(watch: bool, elevate: bool) -> Result<()> {
         return Ok(());
     }
     let (tx, rx) = std::sync::mpsc::channel();
-    let _poller = framerush_sensors::Poller::spawn(
-        providers,
-        framerush_sensors::POLL_INTERVAL,
-        move |sensors| {
+    let _poller =
+        calmrig_sensors::Poller::spawn(providers, calmrig_sensors::POLL_INTERVAL, move |sensors| {
             let _ = tx.send(sensors);
-        },
-    );
+        });
     for sensors in rx {
         println!();
         print_sensors(&sensors);
@@ -1930,9 +1924,9 @@ fn sensors(watch: bool, elevate: bool) -> Result<()> {
 /// Perfil del equipo con la plataforma nativa (R8).
 #[cfg(windows)]
 fn native_device(os: Os) -> DeviceProfile {
-    let mut device = framerush_device::detect(&framerush_platform::WindowsPlatform::new(), os);
+    let mut device = calmrig_device::detect(&calmrig_platform::WindowsPlatform::new(), os);
     // El umbral de slowdown viene de NVML (sensores), no de la plataforma.
-    if let Ok(nvidia) = framerush_sensors::NvidiaGpus::open() {
+    if let Ok(nvidia) = calmrig_sensors::NvidiaGpus::open() {
         nvidia.fill_slowdown(&mut device.gpus);
     }
     device
@@ -1941,9 +1935,9 @@ fn native_device(os: Os) -> DeviceProfile {
 /// Perfil del equipo con sysfs y procfs (R8).
 #[cfg(target_os = "linux")]
 fn native_device(_os: Os) -> DeviceProfile {
-    let mut device = framerush_device::linux::detect();
+    let mut device = calmrig_device::linux::detect();
     // El umbral de slowdown viene de NVML (sensores), como en Windows.
-    if let Ok(nvidia) = framerush_sensors::NvidiaGpus::open() {
+    if let Ok(nvidia) = calmrig_sensors::NvidiaGpus::open() {
         nvidia.fill_slowdown(&mut device.gpus);
     }
     device
@@ -1952,7 +1946,7 @@ fn native_device(_os: Os) -> DeviceProfile {
 /// Perfil del equipo con sysctl, Metal e IOKit (R8).
 #[cfg(target_os = "macos")]
 fn native_device(os: Os) -> DeviceProfile {
-    framerush_device::detect(&framerush_platform::MacosPlatform::new(), os)
+    calmrig_device::detect(&calmrig_platform::MacosPlatform::new(), os)
 }
 
 /// En otros SO no hay plataforma nativa: solo el SO.
@@ -1964,7 +1958,7 @@ fn native_device(os: Os) -> DeviceProfile {
 /// Planes de energía de la plataforma nativa y el activo.
 #[cfg(any(windows, target_os = "linux"))]
 fn native_power() -> Result<(Vec<PowerPlan>, PowerPlan)> {
-    use framerush_platform::PowerControl;
+    use calmrig_platform::PowerControl;
     let w = Native::new();
     let plans = w
         .power_plans()
@@ -2046,7 +2040,7 @@ Equipo (ahora):"
         println!("\nAjustes del sistema (valor actual):");
         for (t, values) in &tweaks {
             let mark = if applied(*t) {
-                " · aplicado por FrameRush"
+                " · aplicado por Calmrig"
             } else {
                 ""
             };
@@ -2073,23 +2067,23 @@ Equipo (ahora):"
 /// nada.
 #[cfg(windows)]
 fn game_configs() -> Vec<StateLine> {
-    let w = framerush_platform::WindowsPlatform::new();
-    let Ok(Some(root)) = framerush_steam::locate() else {
+    let w = calmrig_platform::WindowsPlatform::new();
+    let Ok(Some(root)) = calmrig_steam::locate() else {
         return vec![];
     };
-    let Ok(found) = framerush_steam::installed_apps(&root) else {
+    let Ok(found) = calmrig_steam::installed_apps(&root) else {
         return vec![];
     };
     found
         .apps
         .iter()
-        .filter_map(|app| framerush_games::adapter(app.appid).map(|a| (a, app)))
+        .filter_map(|app| calmrig_games::adapter(app.appid).map(|a| (a, app)))
         .flat_map(|(adapter, app)| {
-            let install = framerush_games::Install {
+            let install = calmrig_games::Install {
                 dir: &app.dir,
                 steam_root: &root,
             };
-            framerush_core::game_config_state(
+            calmrig_core::game_config_state(
                 &w,
                 adapter.name(),
                 &adapter.config_files(install),
@@ -2108,14 +2102,14 @@ fn game_configs() -> Vec<StateLine> {
 /// arranque de `vbs-hvci-off` (sale sin valores).
 #[cfg(windows)]
 fn tweak_states() -> Result<Vec<(Tweak, Vec<SavedValue>)>> {
-    use framerush_platform::SystemTweaks;
-    let w = framerush_platform::WindowsPlatform::new();
+    use calmrig_platform::SystemTweaks;
+    let w = calmrig_platform::WindowsPlatform::new();
     w.supported_tweaks()
         .into_iter()
         .map(|t| {
             // El arranque de `vbs-hvci-off` solo se lee elevado: sin admin, sin valores.
             let values = match w.read_tweak(t) {
-                Err(framerush_platform::PlatformError::AccessDenied(_)) => vec![],
+                Err(calmrig_platform::PlatformError::AccessDenied(_)) => vec![],
                 other => other.with_context(|| format!("no se pudo leer {}", t.id()))?,
             };
             Ok((t, values))
@@ -2142,8 +2136,8 @@ enum Op<'a> {
     RevertSession,
     /// Solo reanudar lo congelado (Turbo sin `auto-revert-on-exit`, P5).
     ResumeFrozen,
-    /// Reanudar lo que congeló otro programa (`framerush frozen --resume`).
-    ResumeForeign(Vec<framerush_platform::Target>),
+    /// Reanudar lo que congeló otro programa (`calmrig frozen --resume`).
+    ResumeForeign(Vec<calmrig_platform::Target>),
 }
 
 #[cfg(windows)]
@@ -2155,8 +2149,8 @@ fn run(op: Op<'_>) -> Result<Report> {
 /// Plataforma para `op`: con el helper elevado (UAC) si algo lo pide. Turbo la guarda para toda
 /// la sesión y así no pide UAC en cada re-escaneo.
 #[cfg(windows)]
-fn platform_for(op: &Op<'_>) -> Result<framerush_platform::WindowsPlatform> {
-    use framerush_platform::{Helper, WindowsPlatform};
+fn platform_for(op: &Op<'_>) -> Result<calmrig_platform::WindowsPlatform> {
+    use calmrig_platform::{Helper, WindowsPlatform};
 
     Ok(if needs_helper(op)? {
         println!("Hay cambios que piden admin: se abre el helper elevado (UAC).");
@@ -2170,7 +2164,7 @@ fn platform_for(op: &Op<'_>) -> Result<framerush_platform::WindowsPlatform> {
 /// `true` si `op` toca algo que pide admin, y por tanto el helper elevado.
 #[cfg(windows)]
 fn needs_helper(op: &Op<'_>) -> Result<bool> {
-    use framerush_platform::{SystemTweaks, WindowsPlatform};
+    use calmrig_platform::{SystemTweaks, WindowsPlatform};
 
     let store = store()?;
     let unelevated = WindowsPlatform::new();
@@ -2239,7 +2233,7 @@ fn platform_for(op: &Op<'_>) -> Result<Native> {
     };
     Ok(if needs_helper {
         println!("Hay cambios que piden privilegios: se abre el helper con pkexec (polkit).");
-        let helper = framerush_platform::Helper::launch(&helper_exe()?)
+        let helper = calmrig_platform::Helper::launch(&helper_exe()?)
             .context("no se pudo abrir el helper")?;
         Native::with_helper(helper)
     } else {
@@ -2265,7 +2259,7 @@ fn pending_changes(op: &Op<'_>, store: &FileStore) -> Result<Vec<Change>> {
 #[cfg(any(windows, target_os = "linux"))]
 fn run_on(platform: &Native, op: Op<'_>) -> Result<Report> {
     let store = store()?;
-    let engine = framerush_core::Engine::new(platform, &store);
+    let engine = calmrig_core::Engine::new(platform, &store);
     Ok(match op {
         Op::Apply(request) => engine.apply(&request).context("no se pudo aplicar")?,
         Op::Undo => engine.undo_last().context("no se pudo deshacer")?,
@@ -2290,7 +2284,7 @@ fn run(_op: Op<'_>) -> Result<Report> {
 /// P12: alguno de `targets` sigue vivo y no es propio (otro usuario, SYSTEM o elevado), así
 /// que solo el helper puede tocarlo.
 #[cfg(any(windows, target_os = "linux"))]
-fn foreign<'a>(mut targets: impl Iterator<Item = &'a framerush_platform::Target>) -> Result<bool> {
+fn foreign<'a>(mut targets: impl Iterator<Item = &'a calmrig_platform::Target>) -> Result<bool> {
     let running = scan_processes().context("no se pudo listar los procesos")?;
     Ok(targets.any(|t| {
         running
@@ -2299,11 +2293,11 @@ fn foreign<'a>(mut targets: impl Iterator<Item = &'a framerush_platform::Target>
     }))
 }
 
-/// `framerush-helper`, junto al ejecutable de la CLI.
+/// `calmrig-helper`, junto al ejecutable de la CLI.
 #[cfg(any(windows, target_os = "linux"))]
 fn helper_exe() -> Result<PathBuf> {
     let exe = std::env::current_exe().context("no se encontró el ejecutable de la CLI")?;
-    let helper = exe.with_file_name(format!("framerush-helper{}", std::env::consts::EXE_SUFFIX));
+    let helper = exe.with_file_name(format!("calmrig-helper{}", std::env::consts::EXE_SUFFIX));
     if !helper.is_file() {
         bail!(
             "falta {} (compílalo con `cargo build --workspace`)",
@@ -2316,7 +2310,7 @@ fn helper_exe() -> Result<PathBuf> {
 /// Ajustes que admite la plataforma nativa y, de ellos, los que piden admin.
 #[cfg(any(windows, target_os = "linux"))]
 fn native_tweaks() -> (Vec<Tweak>, Vec<Tweak>) {
-    use framerush_platform::SystemTweaks;
+    use calmrig_platform::SystemTweaks;
     let w = Native::new();
     let all = w.supported_tweaks();
     let admin = all
@@ -2336,11 +2330,11 @@ fn native_tweaks() -> (Vec<Tweak>, Vec<Tweak>) {
 /// en Linux). Los que no se pudieron leer se avisan y no se listan.
 #[cfg(any(windows, target_os = "linux"))]
 fn native_services(
-    rules: &[framerush_core::Rule],
+    rules: &[calmrig_core::Rule],
     os: Os,
-) -> Vec<(String, framerush_platform::ServiceState)> {
+) -> Vec<(String, calmrig_platform::ServiceState)> {
     let w = Native::new();
-    let (found, errors) = framerush_core::scan_services(&w, rules, os);
+    let (found, errors) = calmrig_core::scan_services(&w, rules, os);
     for e in errors {
         println!("Aviso: no se pudo leer el servicio {e}");
     }
@@ -2349,9 +2343,9 @@ fn native_services(
 
 #[cfg(not(any(windows, target_os = "linux")))]
 fn native_services(
-    _rules: &[framerush_core::Rule],
+    _rules: &[calmrig_core::Rule],
     _os: Os,
-) -> Vec<(String, framerush_platform::ServiceState)> {
+) -> Vec<(String, calmrig_platform::ServiceState)> {
     vec![]
 }
 
@@ -2359,13 +2353,13 @@ fn native_services(
 fn native_affinity() -> bool {
     #[cfg(any(windows, target_os = "linux"))]
     {
-        use framerush_platform::Capabilities;
+        use calmrig_platform::Capabilities;
         Native::new().capabilities().affinity
     }
     #[cfg(target_os = "macos")]
     {
-        use framerush_platform::Capabilities;
-        framerush_platform::MacosPlatform::new()
+        use calmrig_platform::Capabilities;
+        calmrig_platform::MacosPlatform::new()
             .capabilities()
             .affinity
     }
@@ -2377,7 +2371,7 @@ fn native_affinity() -> bool {
 fn native_memory() -> Vec<MemoryOp> {
     #[cfg(any(windows, target_os = "linux"))]
     {
-        use framerush_platform::Capabilities;
+        use calmrig_platform::Capabilities;
         if Native::new().capabilities().memory {
             return MemoryOp::ALL.to_vec();
         }
@@ -2385,10 +2379,10 @@ fn native_memory() -> Vec<MemoryOp> {
     vec![]
 }
 
-/// Avisa en la carpeta de datos de que esta CLI mide ([`framerush_platform::BenchMark`]): la
+/// Avisa en la carpeta de datos de que esta CLI mide ([`calmrig_platform::BenchMark`]): la
 /// GUI pausa su contador de FPS en vivo mientras dure. `None` si no se pudo; la medición sigue.
 #[cfg(windows)]
-fn mark_measuring() -> Option<framerush_platform::BenchMark> {
+fn mark_measuring() -> Option<calmrig_platform::BenchMark> {
     let mark = scan_processes()
         .context("no se pudo listar los procesos")
         .and_then(|ps| {
@@ -2397,7 +2391,7 @@ fn mark_measuring() -> Option<framerush_platform::BenchMark> {
                 .find(|p| p.target.pid == std::process::id())
                 .context("este proceso no aparece en la lista")?;
             let dir = data_dir()?;
-            Ok(framerush_platform::BenchMark::create(&dir, &me.target)?)
+            Ok(calmrig_platform::BenchMark::create(&dir, &me.target)?)
         });
     mark.inspect_err(|e| {
         tracing::warn!(error = %format!("{e:#}"), "no se pudo avisar a la GUI de que se mide");
@@ -2407,22 +2401,22 @@ fn mark_measuring() -> Option<framerush_platform::BenchMark> {
 
 /// Reglas embebidas más el paquete firmado de la carpeta de datos (PLAN.md It4.2). Si el
 /// paquete se ignora, se avisa y quedan las embebidas.
-fn installed_rules() -> Result<Vec<framerush_core::Rule>> {
-    let (rules, pack) = framerush_rules::installed(framerush_platform::data_dir().as_deref())
+fn installed_rules() -> Result<Vec<calmrig_core::Rule>> {
+    let (rules, pack) = calmrig_rules::installed(calmrig_platform::data_dir().as_deref())
         .context("las reglas embebidas no son válidas")?;
     match pack {
-        framerush_rules::PackStatus::Absent => {}
-        framerush_rules::PackStatus::Loaded { .. } => tracing::info!("{pack}"),
-        framerush_rules::PackStatus::Ignored(_) => eprintln!("Aviso: {pack}."),
+        calmrig_rules::PackStatus::Absent => {}
+        calmrig_rules::PackStatus::Loaded { .. } => tracing::info!("{pack}"),
+        calmrig_rules::PackStatus::Ignored(_) => eprintln!("Aviso: {pack}."),
     }
     Ok(rules)
 }
 
-/// Carpeta de datos (PLAN.md It1.1): `FRAMERUSH_DATA_DIR` o la del SO
-/// ([`framerush_platform::data_dir`]).
+/// Carpeta de datos (PLAN.md It1.1): `CALMRIG_DATA_DIR` o la del SO
+/// ([`calmrig_platform::data_dir`]).
 fn data_dir() -> Result<PathBuf> {
-    framerush_platform::data_dir()
-        .context("no hay carpeta de datos para el journal: fija FRAMERUSH_DATA_DIR")
+    calmrig_platform::data_dir()
+        .context("no hay carpeta de datos para el journal: fija CALMRIG_DATA_DIR")
 }
 
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -2441,7 +2435,7 @@ fn notify_open_session() {
     }
     match FileStore::new(&path).load() {
         Ok(j) if j.is_open() => {
-            println!("Hay una sesión sin cerrar: `framerush revert` la restaura.\n")
+            println!("Hay una sesión sin cerrar: `calmrig revert` la restaura.\n")
         }
         Ok(_) => {}
         Err(e) => println!("El journal {} no se puede leer: {e}\n", path.display()),
@@ -2594,7 +2588,7 @@ fn print_report(report: &Report) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_platform::{StartTime, Target};
+    use calmrig_platform::{StartTime, Target};
 
     #[test]
     fn reboot_and_compat_are_spelled_out() {
@@ -2603,7 +2597,7 @@ mod tests {
             "persistente · requiere reinicio"
         );
         assert_eq!(scope_name(Tweak::GameDvrOff), "persistente");
-        let mut device = DeviceProfile::undetected(framerush_platform::Os::Windows);
+        let mut device = DeviceProfile::undetected(calmrig_platform::Os::Windows);
         device.virtualization = vec!["WSL2".into(), "Docker Desktop".into()];
         assert_eq!(compat_list(&device), "WSL2, Docker Desktop");
         device.virtualization.clear();
@@ -2621,7 +2615,7 @@ mod tests {
             memory_bytes: 0,
             cpu_percent: None,
             own: Some(true),
-            framerush: false,
+            calmrig: false,
             packaged: false,
         }
     }
@@ -2641,10 +2635,10 @@ mod tests {
     fn a_row_is_marked_by_the_level_or_include_unless_excluded_or_locked() {
         let row = |id: &str, default_checked, locked| PlanItem {
             rule_id: id.into(),
-            category: framerush_core::Category::Updater,
+            category: calmrig_core::Category::Updater,
             subject: Subject::Processes(vec![proc(1, "x.exe")]),
             action: Action::Suspend,
-            risk: framerush_core::Risk::Low,
+            risk: calmrig_core::Risk::Low,
             min_level: Level::Normal,
             description: String::new(),
             requires_admin: false,
@@ -2665,10 +2659,10 @@ mod tests {
     fn p6_turbo_turns_kill_into_freeze_only() {
         let row = |action, subject| PlanItem {
             rule_id: "r".into(),
-            category: framerush_core::Category::Updater,
+            category: calmrig_core::Category::Updater,
             subject,
             action,
-            risk: framerush_core::Risk::Low,
+            risk: calmrig_core::Risk::Low,
             min_level: Level::Normal,
             description: String::new(),
             requires_admin: false,

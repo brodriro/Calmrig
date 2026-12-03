@@ -15,7 +15,7 @@ mod vdf;
 
 pub use running::{Source, detect, game_processes, running_app_id};
 
-use framerush_platform::Lang;
+use calmrig_platform::Lang;
 use std::path::{Path, PathBuf};
 
 /// Error al leer Steam.
@@ -30,7 +30,7 @@ pub enum SteamError {
     Format { path: PathBuf, reason: String },
     #[cfg(windows)]
     #[error(transparent)]
-    Platform(#[from] framerush_platform::PlatformError),
+    Platform(#[from] calmrig_platform::PlatformError),
 }
 
 impl SteamError {
@@ -67,16 +67,16 @@ pub struct Apps {
 }
 
 /// Carpeta de Steam, o `None` si no está instalado (o en un SO aún sin soporte).
-/// `FRAMERUSH_STEAM_DIR` la cambia (tests: una carpeta sin juegos no detecta ninguno).
+/// `CALMRIG_STEAM_DIR` la cambia (tests: una carpeta sin juegos no detecta ninguno).
 pub fn locate() -> Result<Option<PathBuf>> {
-    if let Some(dir) = std::env::var_os("FRAMERUSH_STEAM_DIR") {
+    if let Some(dir) = std::env::var_os("CALMRIG_STEAM_DIR") {
         return Ok(Some(PathBuf::from(dir)));
     }
     #[cfg(windows)]
-    return Ok(framerush_platform::steam_root()?);
+    return Ok(calmrig_platform::steam_root()?);
     // En Linux, buscarla no puede fallar: es la primera de sus rutas con `steamapps`.
     #[cfg(target_os = "linux")]
-    return Ok(framerush_platform::steam_root());
+    return Ok(calmrig_platform::steam_root());
     #[cfg(target_os = "macos")]
     return Ok(std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
@@ -148,6 +148,29 @@ pub fn installed_apps(root: &Path) -> Result<Apps> {
     Ok(out)
 }
 
+/// Icono del juego en la caché de Steam: `appcache/librarycache/<appid>/<40 hex>.jpg`, o `None` si
+/// no hay exactamente uno.
+///
+/// Valve no documenta esta carpeta: vista en Steam para Windows, con un JPEG de 32×32.
+pub fn icon(root: &Path, appid: u32) -> Option<PathBuf> {
+    let dir = root
+        .join("appcache")
+        .join("librarycache")
+        .join(appid.to_string());
+    only_icon(std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()))
+}
+
+fn only_icon(files: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    let mut icons = files.filter(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".jpg"))
+            .is_some_and(|n| n.len() == 40 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+    });
+    let first = icons.next()?;
+    icons.next().is_none().then_some(first)
+}
+
 /// appids de Steam Linux Runtime 1.0 (scout), 2.0 (soldier), 3.0 (sniper) y 4.0, según el README
 /// de Valve: <https://github.com/ValveSoftware/steam-runtime/blob/master/README.md>
 const STEAM_LINUX_RUNTIME: [u32; 4] = [1070560, 1391110, 1628350, 4183110];
@@ -190,9 +213,22 @@ fn read_manifest(path: &Path, steamapps: &Path) -> Result<App> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn icon_is_the_only_hashed_jpg() {
+        let pick = |names: &[&str]| only_icon(names.iter().map(PathBuf::from));
+        let (a, b) = ("0f".repeat(20) + ".jpg", "1f".repeat(20) + ".jpg");
+        let folder = "a".repeat(40);
+        assert_eq!(
+            pick(&["library_600x900.jpg", &folder, &a]),
+            Some(a.clone().into())
+        );
+        assert_eq!(pick(&["library_600x900.jpg", &folder]), None);
+        assert_eq!(pick(&[&a, &b]), None, "con dos no se sabe cuál es");
+    }
+
     fn temp_steam(name: &str) -> PathBuf {
         let root =
-            std::env::temp_dir().join(format!("framerush-steam-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("calmrig-steam-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("steamapps")).unwrap();
         root
@@ -288,7 +324,7 @@ mod tests {
 
     #[test]
     fn macos_root_is_in_the_user_library_and_needs_steamapps() {
-        let home = std::env::temp_dir().join(format!("framerush-steam-mac-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("calmrig-steam-mac-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let steam = home
             .join("Library")

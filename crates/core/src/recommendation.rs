@@ -1,12 +1,12 @@
-//! Recomendaciones manuales (`manual-recommendations`, It5.8): lo que FrameRush no puede hacer
+//! Recomendaciones manuales (`manual-recommendations`, It5.8): lo que Calmrig no puede hacer
 //! por el usuario de forma segura y le pide que haga a mano. Salen de
-//! `rules/recommendations.toml` (`framerush-rules` las carga y valida); aquí viven el tipo y el
+//! `rules/recommendations.toml` (`calmrig-rules` las carga y valida); aquí viven el tipo y el
 //! filtro por equipo. Una condición que el equipo no permite comprobar (dato `None`) no se
 //! cumple: la recomendación no se muestra (P15).
 
 use crate::Lang;
-use framerush_device::DeviceProfile;
-use framerush_platform::{GpuVendor, Os};
+use calmrig_device::DeviceProfile;
+use calmrig_platform::{GpuVendor, Os};
 use serde::{Deserialize, Serialize};
 
 /// Cuándo se muestra una recomendación. Un campo vacío no restringe nada.
@@ -99,7 +99,7 @@ pub fn recommendations_for<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use framerush_device::samples;
+    use calmrig_device::samples;
 
     fn rec(id: &str, when: Condition) -> Recommendation {
         Recommendation {

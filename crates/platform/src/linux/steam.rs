@@ -148,8 +148,7 @@ mod tests {
 
     #[test]
     fn the_first_candidate_with_steamapps_wins() {
-        let root =
-            std::env::temp_dir().join(format!("framerush-steam-root-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("calmrig-steam-root-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let home = root.join("home");
         let data = home.join(".local/share");

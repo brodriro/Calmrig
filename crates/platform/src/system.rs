@@ -409,7 +409,7 @@ pub enum DefenderExclusion {
 /// Exclusiones de Defender, solo las del juego y opt-in (It5.9). Nunca se desactiva Defender.
 /// Leerlas y cambiarlas pide admin (lo hace el helper).
 pub trait SecurityTweaks {
-    /// `true` si ya está en la lista de Defender (puesta por el usuario o por FrameRush).
+    /// `true` si ya está en la lista de Defender (puesta por el usuario o por Calmrig).
     fn has_defender_exclusion(&self, exclusion: &DefenderExclusion) -> Result<bool>;
     fn add_defender_exclusion(&self, exclusion: &DefenderExclusion) -> Result<()>;
     fn remove_defender_exclusion(&self, exclusion: &DefenderExclusion) -> Result<()>;

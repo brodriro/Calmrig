@@ -1,11 +1,11 @@
 //! Regla del checklist tal como sale de `rules/*.toml` (PLAN.md §3, "Modelo de reglas").
 //!
-//! El crate `framerush-rules` carga y valida los archivos; aquí solo vive el tipo, para que
+//! El crate `calmrig-rules` carga y valida los archivos; aquí solo vive el tipo, para que
 //! `core` no dependa del formato.
 
 use crate::protected::normalize;
 use crate::{Action, Category, Lang, Level, Risk};
-use framerush_platform::Os;
+use calmrig_platform::Os;
 use serde::{Deserialize, Serialize};
 
 /// Nombres de proceso o servicio que activan la regla, por SO.
