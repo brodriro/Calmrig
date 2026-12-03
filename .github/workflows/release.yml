@@ -1,0 +1,47 @@
+name: Release
+
+# Al subir un tag `v*` genera el instalador NSIS con `scripts/package-windows.ps1` y lo deja
+# en una release en borrador, con las notas del tag anotado. Publicarla es a mano.
+on:
+  push:
+    tags: ['v*']
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: NSIS (windows-latest)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      # Historial completo para comprobar que el tag está en `main` y leer su anotación.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: El tag está en main y coincide con la versión
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE -ne 0) { throw "$tag no apunta a un commit de main" }
+          $version = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages |
+            Where-Object name -eq 'calmrig-gui' | Select-Object -ExpandProperty version
+          if ("v$version" -ne $tag) { throw "$tag no coincide con la versión $version" }
+      - run: rustup show active-toolchain
+      - run: cargo install tauri-cli --version "^2.0.0" --locked
+      - run: pwsh -NoProfile -File scripts/package-windows.ps1
+      - name: Release en borrador
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "se esperaba un instalador y hay $($setup.Count)" }
+          $flags = @('--draft', '--verify-tag', '--notes-from-tag', '--title', 'Calmrig ${{ github.ref_name }}')
+          # Las versiones 0.x salen como pre-release.
+          if ('${{ github.ref_name }}'.StartsWith('v0.')) { $flags += '--prerelease' }
+          gh release create '${{ github.ref_name }}' $setup[0].FullName @flags
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create falló' }
