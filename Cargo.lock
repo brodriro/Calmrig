@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "calmrig-core",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "calmrig-device",
  "calmrig-platform",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-device"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "calmrig-platform",
  "serde",
@@ -492,7 +492,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-games"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "calmrig-core",
  "calmrig-device",
@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-gui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-helper"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "calmrig-core",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libc",
  "serde",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-rules"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "calmrig-core",
  "calmrig-device",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-sensors"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "calmrig-platform",
  "nvml-wrapper",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "calmrig-steam"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "calmrig-platform",
  "keyvalues-parser",
