@@ -6,7 +6,7 @@
 
 **Calma los programas de fondo mientras juegas. Mide si te sirve y deshazlo cuando quieras.**
 
-[![CI](https://github.com/brodriro/FrameRush/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/brodriro/FrameRush/actions/workflows/ci.yml)
+[![CI](https://github.com/brodriro/Calmrig/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/brodriro/Calmrig/actions/workflows/ci.yml)
 ![Estado: pre-release](https://img.shields.io/badge/estado-pre--release%200.1.0-e0a64b)
 ![Windows](https://img.shields.io/badge/Windows-disponible-7cc4b8)
 ![Linux](https://img.shields.io/badge/Linux-parcial-8a8f98)
