@@ -6,8 +6,8 @@
 
 **Calma los programas de fondo mientras juegas. Mide si te sirve y deshazlo cuando quieras.**
 
-[![CI](https://github.com/brodriro/FrameRush/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/brodriro/FrameRush/actions/workflows/ci.yml)
-![Estado: pre-release](https://img.shields.io/badge/estado-pre--release%200.1.0-e0a64b)
+[![CI](https://github.com/brodriro/Calmrig/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/brodriro/Calmrig/actions/workflows/ci.yml)
+![Estado: pre-release](https://img.shields.io/badge/estado-pre--release%200.2.0-e0a64b)
 ![Windows](https://img.shields.io/badge/Windows-disponible-7cc4b8)
 ![Linux](https://img.shields.io/badge/Linux-parcial-8a8f98)
 ![Rust](https://img.shields.io/badge/Rust-1.100-b7410e?logo=rust)
@@ -25,7 +25,7 @@ Calmrig prepara el sistema para jugar: limita los procesos de fondo, da priorida
 > **No promete más FPS.** Puede ayudar cuando hay programas que de verdad compiten con el juego por la CPU o el disco. No arregla un límite de la GPU ni un procesador que baja de frecuencia por calor. En un portátil con Counter-Strike 2 limitado por la CPU y por el calor, Agresivo y Extremo quedaron dentro de la variación entre partidas iguales. Con **Medir** lo compruebas en tu PC.
 
 > [!NOTE]
-> **Pre-release (0.1.0), solo Windows.** El instalador no está firmado, así que SmartScreen mostrará un aviso. Linux y macOS no tienen instalador publicado: en Linux el motor funciona en parte (probado en un Arch real) y en macOS hay detección del equipo y control de procesos sin probar en un Mac.
+> **Pre-release (0.2.0), solo Windows.** El instalador no está firmado, así que SmartScreen mostrará un aviso. Linux y macOS no tienen instalador publicado: en Linux el motor funciona en parte (probado en un Arch real) y en macOS hay detección del equipo y control de procesos sin probar en un Mac.
 
 ## Qué hace
 

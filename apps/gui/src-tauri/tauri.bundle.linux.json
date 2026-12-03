@@ -4,7 +4,7 @@
     "active": true,
     "targets": ["deb", "appimage"],
     "publisher": "brodriro",
-    "homepage": "https://github.com/brodriro/FrameRush",
+    "homepage": "https://github.com/brodriro/Calmrig",
     "shortDescription": "Calma los programas de fondo mientras juegas.",
     "externalBin": ["binaries/calmrig", "binaries/calmrig-helper"],
     "linux": {
