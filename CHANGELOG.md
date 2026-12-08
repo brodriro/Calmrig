@@ -5,6 +5,7 @@ Los cambios de cada versión de Calmrig. El formato sigue [Keep a Changelog](htt
 ## [Sin publicar]
 
 - Las releases se generan en la CI al subir un tag: instalador NSIS en una release en borrador con las notas de este archivo.
+- Tests de las reglas de la interfaz (niveles, candado, alertas térmicas, tope de FPS) en la CI.
 
 ## [0.2.0] - 2026-12-02
 
