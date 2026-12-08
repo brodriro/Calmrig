@@ -112,6 +112,10 @@ Calmrig se llamaba FrameRush. Si lo tenías instalado:
 2. Instala Calmrig. La carpeta de datos (journal y perfiles) se renombra sola.
 3. En Steam, cambia `+exec framerush` por `+exec calmrig` en las opciones de lanzamiento de CS2.
 
+## Cambios
+
+Lo que cambia en cada versión está en [CHANGELOG.md](CHANGELOG.md).
+
 ## Licencia
 
 Doble licencia, a tu elección: [MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE).
