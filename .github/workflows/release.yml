@@ -25,6 +25,7 @@ jobs:
         run: |
           $tag = '${{ github.ref_name }}'
           git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
+          if ($LASTEXITCODE -ne 0) { throw "no se pudo traer el tag anotado $tag" }
           git merge-base --is-ancestor $env:GITHUB_SHA origin/main
           if ($LASTEXITCODE -ne 0) { throw "$tag no apunta a un commit de main" }
           $version = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages |
@@ -38,7 +39,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $setup = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
+          # La carpeta de compilación sale de `cargo metadata`, como en package-windows.ps1.
+          $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
+          $setup = @(Get-ChildItem (Join-Path $target 'release\bundle\nsis\*-setup.exe'))
           if ($setup.Count -ne 1) { throw "se esperaba un instalador y hay $($setup.Count)" }
           $flags = @('--draft', '--verify-tag', '--notes-from-tag', '--title', 'Calmrig ${{ github.ref_name }}')
           # Las versiones 0.x salen como pre-release.
