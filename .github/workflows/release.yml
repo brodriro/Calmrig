@@ -1,7 +1,7 @@
 name: Release
 
 # Al subir un tag `v*` genera el instalador NSIS con `scripts/package-windows.ps1` y lo deja
-# en una release en borrador, con las notas del tag anotado. Publicarla es a mano.
+# en una release en borrador, con las notas de su sección de CHANGELOG.md. Publicarla es a mano.
 on:
   push:
     tags: ['v*']
@@ -16,20 +16,34 @@ jobs:
     permissions:
       contents: write
     steps:
-      # Historial completo para comprobar que el tag está en `main` y leer su anotación.
+      # Historial completo para comprobar que el tag está en `main`.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: El tag está en main y coincide con la versión
+      - name: El tag está en main, coincide con la versión y tiene notas
         shell: pwsh
         run: |
           $tag = '${{ github.ref_name }}'
-          git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
           git merge-base --is-ancestor $env:GITHUB_SHA origin/main
           if ($LASTEXITCODE -ne 0) { throw "$tag no apunta a un commit de main" }
           $version = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages |
             Where-Object name -eq 'calmrig-gui' | Select-Object -ExpandProperty version
           if ("v$version" -ne $tag) { throw "$tag no coincide con la versión $version" }
+          # Las notas son la sección `## [X.Y.Z]` de CHANGELOG.md, hasta la siguiente `## ` o
+          # hasta las definiciones de enlaces del final (`[X.Y.Z]: url`).
+          $notes = [System.Collections.Generic.List[string]]::new()
+          $inside = $false
+          foreach ($line in Get-Content CHANGELOG.md -Encoding utf8) {
+            if ($line.StartsWith('## ') -or $line -match '^\[[^\]]+\]: ') {
+              if ($inside) { break }
+              $inside = $line.StartsWith("## [$version]")
+              continue
+            }
+            if ($inside) { $notes.Add($line) }
+          }
+          $text = ($notes -join "`n").Trim()
+          if (-not $text) { throw "CHANGELOG.md no tiene la sección [$version]" }
+          Set-Content (Join-Path $env:RUNNER_TEMP 'notes.md') $text -Encoding utf8NoBOM
       - run: rustup show active-toolchain
       - run: cargo install tauri-cli --version "^2.0.0" --locked
       - run: pwsh -NoProfile -File scripts/package-windows.ps1
@@ -38,9 +52,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $setup = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
+          # La carpeta de compilación sale de `cargo metadata`, como en package-windows.ps1.
+          $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
+          $setup = @(Get-ChildItem (Join-Path $target 'release\bundle\nsis\*-setup.exe'))
           if ($setup.Count -ne 1) { throw "se esperaba un instalador y hay $($setup.Count)" }
-          $flags = @('--draft', '--verify-tag', '--notes-from-tag', '--title', 'Calmrig ${{ github.ref_name }}')
+          $flags = @('--draft', '--verify-tag', '--notes-file', (Join-Path $env:RUNNER_TEMP 'notes.md'),'--title', 'Calmrig ${{ github.ref_name }}')
           # Las versiones 0.x salen como pre-release.
           if ('${{ github.ref_name }}'.StartsWith('v0.')) { $flags += '--prerelease' }
           gh release create '${{ github.ref_name }}' $setup[0].FullName @flags

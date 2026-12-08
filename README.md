@@ -82,6 +82,12 @@ cargo test --workspace --all-features
 cargo run -p calmrig-gui
 ```
 
+Las reglas de la interfaz (`apps/gui/ui/logic.js`) se prueban con Node, sin dependencias:
+
+```powershell
+node --test apps/gui/tests/logic.test.js
+```
+
 Instalador de Windows (NSIS, sin firmar; necesita `tauri-cli`):
 
 ```powershell
@@ -111,6 +117,10 @@ Calmrig se llamaba FrameRush. Si lo tenías instalado:
 1. Pulsa **Restaurar** en FrameRush y desinstálalo.
 2. Instala Calmrig. La carpeta de datos (journal y perfiles) se renombra sola.
 3. En Steam, cambia `+exec framerush` por `+exec calmrig` en las opciones de lanzamiento de CS2.
+
+## Cambios
+
+Lo que cambia en cada versión está en [CHANGELOG.md](CHANGELOG.md).
 
 ## Licencia
 

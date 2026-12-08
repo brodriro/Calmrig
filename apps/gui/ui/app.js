@@ -10,6 +10,7 @@
 
   const api = window.CalmrigApi;
   const I18N = window.CalmrigI18n;
+  const L = window.CalmrigLogic; /* reglas sin DOM, probadas en apps/gui/tests */
   /* Sin los textos la app sigue: t() devuelve el id (se ve qué falta, no se inventa). */
   try { await I18N.ready; } catch (err) { console.error('i18n:', err); }
   const t = I18N.t;
@@ -21,7 +22,7 @@
   const first = id => DS(id)[0];
   const rowOf = id => first(id)?.closest('.row');
   const setText = (sel, txt) => $$(sel).forEach(e => { e.textContent = txt; });
-  const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const esc = L.esc;
   /* Visible = ni oculto por capacidades del SO ([hidden]) ni porque el equipo no lo tiene ([data-dev-hidden], P15). */
   const shown = el => !!el && !el.closest('[hidden],[data-dev-hidden]');
   const active = id => { const x = first(id); return !!x && x.checked && !x.disabled && shown(x); };
@@ -30,7 +31,7 @@
   const CAT = Object.fromEntries(['telemetry', 'updater', 'sync', 'launcher', 'browser', 'overlay', 'peripheral', 'service_a', 'service_b'].map(c => [c, t(`cat-${c}`)]));
   const ACT = { lower_priority: t('act-lower-priority'), suspend: t('act-suspend'), kill: t('act-kill'), stop_service: t('act-stop-service') };
   const RISK = { low: [t('risk-low'), 1], medium: [t('risk-medium'), 2], high: [t('risk-high'), 3] };
-  const LV = { normal: 1, agresivo: 2, extremo: 3 };
+  const LV = L.LV;
   const LV_NAME = ['', t('level-normal'), t('level-agresivo'), t('level-extremo')];
   /* Lo que hace cada nivel depende del SO: en Linux no hay «Calmrig Max», Hz, HAGS ni VBS. */
   const lvNote = l => t(`level-note-${['', 'normal', 'agresivo', 'extremo'][l]}${D.os === 'lin' ? '-lin' : ''}`);
@@ -61,10 +62,8 @@
   const game = () => D.games[S.game] || { ...NO_GAME, exe: D.gamesNote || '' };
   /* Anticheat del juego o, sin adaptador, los que están en ejecución (cuentan para cualquier juego, It1.3). */
   const antiCheat = () => game().antiCheat || (D.anticheats.length ? { name: D.anticheats.join(', '), process: D.anticheats.join(', ') } : null);
-  /* SETTINGS §4.2: kill solo en Extremo y con riesgo bajo; si no, se suspende. */
-  const effAct = p => (p.action === 'kill' && (S.level < 3 || p.risk !== 'low') ? 'suspend' : p.action);
-  /* SETTINGS §4.3 y P12: lo que pide admin lleva candado mientras no haya helper elevado. */
-  const locked = p => p.locked && !S.admin;
+  const effAct = p => L.effectiveAction(p.action, p.risk, S.level);
+  const locked = p => L.isLocked(p, S.admin);
   /* Un decimal con el separador del idioma de la UI. */
   const num = v => v.toLocaleString(I18N.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const fmt = bytes => (bytes >= GB ? num(bytes / GB) + ' GB' : Math.round(bytes / MB) + ' MB');
@@ -148,15 +147,15 @@
   function setLevel(l) {
     S.level = l;
     /* Lo que viene marcado lo decide el plan de core para cada nivel. */
-    D.processes.forEach((p, i) => { S.chk[i] = p.checked[l - 1] && !locked(p); });
+    D.processes.forEach((p, i) => { S.chk[i] = L.processChecked(p, l, S.admin); });
     $$('[data-l]').forEach(b => b.classList.toggle('on', +b.dataset.l === l));
     $$('.lvNote').forEach(n => { n.textContent = lvNote(l); n.dataset.lv = l; });
     const pw = D.device.power;
     S.plan = pw ? pw.forLevel[l - 1] : null;
     $$('.row[data-min]').forEach(r => {
-      const ok = LV[r.dataset.min] <= l, x = r.querySelector('input');
+      const row = L.levelRow(r.dataset.min, l, 'optin' in r.dataset), ok = row.enabled, x = r.querySelector('input');
       r.classList.toggle('na-lv', !ok);
-      if (x) { x.disabled = !ok; x.checked = ok && !('optin' in r.dataset); }
+      if (x) { x.disabled = !ok; x.checked = row.checked; }
       const s = r.querySelector('small');
       if (s && !ok && !s.dataset.o) s.dataset.o = s.textContent;
       if (s && s.dataset.o) s.textContent = ok ? s.dataset.o : t('available-from', { level: LV_NAME[LV[r.dataset.min]] });
@@ -451,7 +450,7 @@
     const m = perfMetric(), p = S.perf || {};
     const W = 396, H = 60, series = [p.a, p.b].map(v => (v && v.length ? last(v).series.map(s => s[m.key]) : []));
     const all = series.flat(), lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
-    const line = v => v.length < 2 ? '' : v.map((x, i) => `${(i * W / (v.length - 1)).toFixed(1)},${(H - 2 - (x - lo) / span * (H - 4)).toFixed(1)}`).join(' ');
+    const line = v => L.perfLine(v, lo, span, W, H);
     $('#perfBefore').setAttribute('points', line(series[0]));
     $('#perfAfter').setAttribute('points', line(series[1]));
     DS('perf-measure').forEach(b => { b.hidden = !D.caps.fps; });
@@ -522,13 +521,8 @@
     return parts.join(' ');
   }
 
-  /* fps-cap sugerido por la última captura (core::suggest_fps_cap): hipótesis para probar con
-     `calmrig fps`, nunca se aplica sola; «estimado» si no se conocen los Hz del monitor. */
-  function perfCapNote(p) {
-    const s = p.last && p.last.fpsCap; if (!s) return '';
-    const msg = t(s.basis === 'refreshRate' ? 'perf-cap-hz' : 'perf-cap-low', { cap: s.cap, hz: s.refreshHz ?? '' });
-    return s.refreshHz == null ? `${msg} ${t('perf-cap-estimated')}` : msg;
-  }
+  /* fps-cap sugerido por la última captura: hipótesis para probar con `calmrig fps`, nunca se aplica sola. */
+  const perfCapNote = p => L.fpsCapNote(p.last && p.last.fpsCap, t);
 
   function perfSummary(m, p) {
     if (!p.rows) return '';
@@ -732,8 +726,7 @@
     if (!r.lines.length && !r.notWired.length && !r.needsAdmin.length && !r.notes.length) msg = t('rep-nothing', { verb });
     /* reboot-required: los ajustes de REBOOT que se aplicaron (SETTINGS §4.7). El texto del informe
        lleva el id del ajuste en cualquier idioma. */
-    r.lines.filter(l => l.outcome === 'done')
-      .forEach(l => Object.keys(REBOOT).filter(id => l.what.includes(id) && !S.rb.includes(id)).forEach(id => S.rb.push(id)));
+    S.rb.push(...L.rebootIds(r.lines, Object.keys(REBOOT), S.rb));
     rebootBanner();
     toast(msg);
   }
@@ -1201,7 +1194,7 @@
     }
     ['cpu', 'gpu'].forEach(k => {
       const s = pick(k), temp = s && s.value != null ? Math.round(s.value) : null;
-      const c = temp == null ? null : temp >= a ? 'bad' : temp >= w ? 'warn' : 'ok';
+      const c = L.tempClass(temp, w, a);
       $$(`[data-temp="${k}"]`).forEach(e => {
         e.className = e.className.replace(/\s*(c-\w+|na)\b/g, '');
         if (temp == null) { e.textContent = t('unavailable'); e.classList.add('na'); } else { e.textContent = temp + ' °C'; e.classList.add('c-' + c); }
@@ -1210,8 +1203,9 @@
       setText(`.${k}Src`, !s ? t('no-sensor') : s.source || t('source-unknown'));
       temps[k] = temp;
       /* thermal-alerts: una vez al pasar la de alerta; se vuelve a armar al bajar de la de aviso. */
-      if (temp == null || temp < w) S.alerts[k] = false;
-      else if (c === 'bad' && first('thermal-alerts')?.checked && !S.alerts[k]) { S.alerts[k] = true; raiseAlert(t('thermal-alert', { part: k.toUpperCase(), temp })); }
+      const al = L.thermalAlert(!!S.alerts[k], temp, w, a, !!first('thermal-alerts')?.checked);
+      S.alerts[k] = al.fired;
+      if (al.raise) raiseAlert(t('thermal-alert', { part: k.toUpperCase(), temp }));
     });
     if (S.cap) {
       if (temps.cpu != null) S.cap.cpuMax = Math.max(S.cap.cpuMax ?? temps.cpu, temps.cpu);
@@ -1219,7 +1213,7 @@
       if (pct != null) S.cap.freqMin = Math.min(S.cap.freqMin ?? pct, pct);
     }
     /* fan-stop-alert: un ventilador a 0 rpm con la CPU o la GPU en la temperatura de aviso o más. */
-    const hot = ['cpu', 'gpu'].filter(k => temps[k] != null && temps[k] >= w).sort((x, y) => temps[y] - temps[x])[0];
+    const hot = L.hotPart(temps, w);
     const stopped = fans.filter(f => f.value === 0);
     if (!hot || !stopped.length) S.alerts.fan = false;
     else if (first('fan-stop-alert')?.checked && !S.alerts.fan) {
