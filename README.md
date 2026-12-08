@@ -82,6 +82,12 @@ cargo test --workspace --all-features
 cargo run -p calmrig-gui
 ```
 
+Las reglas de la interfaz (`apps/gui/ui/logic.js`) se prueban con Node, sin dependencias:
+
+```powershell
+node --test apps/gui/tests/logic.test.js
+```
+
 Instalador de Windows (NSIS, sin firmar; necesita `tauri-cli`):
 
 ```powershell
